@@ -73,7 +73,7 @@ class BackupController extends Controller
      */
     public function store(): JsonResponse
     {
-        $exit = Artisan::call('backup:database', ['--keep' => 60]);
+        $exit = Artisan::call('backup:database', ['--keep' => 180]);
         $output = trim(Artisan::output());
 
         if ($exit !== 0) {

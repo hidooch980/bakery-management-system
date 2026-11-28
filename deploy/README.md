@@ -246,7 +246,7 @@ sudo systemctl stop nginx && sudo systemctl enable --now bakery.service
 
 ## پشتیبان‌ها
 
-سرور روزی دو بار نسخه می‌گیرد — بامداد و ظهر (`backup:database`، نگهداری ۶۰
+سرور روزی دو بار نسخه می‌گیرد — بامداد و ظهر (`backup:database`، نگهداری ۱۸۰
 نسخه). آن نسخه‌ها روی **همان دیسکی** هستند که دیتابیس روی آن است، پس اگر آن
 دیسک برود همه با هم می‌روند.
 
@@ -257,7 +257,7 @@ sudo systemctl stop nginx && sudo systemctl enable --now bakery.service
 > اجرا به‌عنوان `www-data` هر دو فایل را یک طرف مجوز می‌برد:
 >
 > ```bash
-> 0 2 * * * sudo -u www-data sh -c "cd /home/ubuntu/bakery-management-system/backend && HOME=/tmp XDG_CONFIG_HOME=/tmp php artisan backup:database --keep=60 >> storage/logs/backup.log 2>&1"
+> 0 2 * * * sudo -u www-data sh -c "cd /home/ubuntu/bakery-management-system/backend && HOME=/tmp XDG_CONFIG_HOME=/tmp php artisan backup:database --keep=180 >> storage/logs/backup.log 2>&1"
 > ```
 >
 > پوشهٔ dump هم گروه `ubuntu` و بیت `setgid` دارد، تا پشتیبان‌کش ویندوز
