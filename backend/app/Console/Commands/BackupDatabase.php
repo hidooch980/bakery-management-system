@@ -23,7 +23,7 @@ use Symfony\Component\Process\Process;
 class BackupDatabase extends Command
 {
     protected $signature = 'backup:database
-        {--keep=14 : How many daily backups to keep on disk}
+        {--keep=180 : How many backup files to keep on disk}
         {--no-mail : Write the file but do not mail it}
         {--no-bale : Write the file but do not send it to Bale}';
 
@@ -131,7 +131,7 @@ class BackupDatabase extends Command
         $settings = MailSetting::query()->first();
 
         if ($settings && ! $settings->backup_mail_enabled) {
-            $this->line('ارسال شبانه در پنل خاموش است — فایل فقط روی دیسک ماند.');
+            $this->line('ارسال ایمیل پشتیبان در پنل خاموش است.');
 
             return;
         }
@@ -185,7 +185,7 @@ class BackupDatabase extends Command
         $settings = BaleSetting::query()->first();
 
         if ($settings && ! $settings->backup_bale_enabled) {
-            $this->line('ارسال بله در پنل خاموش است — فایل فقط روی دیسک ماند.');
+            $this->line('ارسال بله در پنل خاموش است.');
 
             return;
         }

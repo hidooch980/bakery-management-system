@@ -132,7 +132,7 @@ class MailSettingsInThePanelTest extends TestCase
         ]);
 
         $this->artisan('backup:database', ['--keep' => 1])
-            ->expectsOutputToContain('ارسال شبانه در پنل خاموش است')
+            ->expectsOutputToContain('ارسال ایمیل پشتیبان در پنل خاموش است')
             ->assertSuccessful();
     }
 }

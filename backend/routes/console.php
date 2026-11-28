@@ -14,7 +14,7 @@ Artisan::command('inspire', function () {
  * withoutOverlapping so a slow run is never started twice, and the output
  * is kept so a failed night can be read the morning after.
  */
-Schedule::command('backup:database')
+Schedule::command('backup:database --keep=180')
     ->dailyAt('03:30')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/backup.log'));

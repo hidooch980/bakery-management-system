@@ -1,0 +1,13 @@
+# Rotate Laravel's schedule:run output. copytruncate so the cron redirect
+# keeps writing to the same path without a restart.
+/home/ubuntu/bakery-management-system/backend/storage/logs/schedule.log {
+    weekly
+    maxsize 10M
+    rotate 4
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su www-data ubuntu
+}
