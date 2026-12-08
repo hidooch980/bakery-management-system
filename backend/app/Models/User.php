@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsAudit;
+
 use App\Support\CurrentBakery;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
@@ -14,7 +16,7 @@ use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable implements FilamentUser
 {
-    use HasApiTokens, HasFactory, HasRoles, Notifiable;
+    use HasApiTokens, HasFactory, HasRoles, Notifiable, RecordsAudit;
 
     protected $fillable = [
         'name',
@@ -152,5 +154,17 @@ class User extends Authenticatable implements FilamentUser
     public function canAccessPanel(Panel $panel): bool
     {
         return $this->is_active && $this->hasRole('admin');
+    }
+
+    /** رمز و نشانه‌های ورود هیچ‌وقت در ردِ تغییر نمی‌آیند. */
+    protected function auditExcept(): array
+    {
+        return ['password', 'remember_token', 'last_login_at', 'bale_chat_id', 'email_verified_at'];
+    }
+
+    /** ساختن حساب از قبل ثبت جدا دارد؛ اینجا فقط تغییر و حذف مهم است. */
+    protected function auditsCreation(): bool
+    {
+        return false;
     }
 }

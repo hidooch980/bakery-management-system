@@ -120,7 +120,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.edited!['recover_advances'], false);
     expect(api.edited!['base_amount'], 1000);
-    expect(api.edited!['note'], contains('انتقال بدهی'));
+    // دلیل اصلاح جدا می‌رود و یادداشت فیش را بازنویسی نمی‌کند.
+    expect(api.edited!['edit_reason'], contains('انتقال بدهی'));
+    expect(api.edited!.containsKey('note'), isFalse);
     expect(api.reads, 2);
     expect(tester.takeException(), isNull);
   });

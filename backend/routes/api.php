@@ -30,6 +30,7 @@ use App\Http\Controllers\Api\LoanController;
 use App\Http\Controllers\Api\PowerBiExportController;
 use App\Http\Controllers\Api\PurchaseController;
 use App\Http\Controllers\Api\QuotaController;
+use App\Http\Controllers\Api\RecordController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\SalaryController;
 use App\Http\Controllers\Api\SalaryPaymentRequestController;
@@ -593,6 +594,20 @@ Route::prefix('v1')->group(function () {
             // Flat rows for Power BI and anything else that models its own
             // data — see docs/POWERBI.md.
             Route::get('/reports/export/{dataset}', [PowerBiExportController::class, 'show']);
+        });
+
+        // --- «ویرایش سوابق»: ویرایش و حذف با دلیل، فقط برای مدیر ---
+        // هر بخش یک RecordType است؛ ذخیره بدون دلیل، روی ماه گذشته بدون
+        // تأیید، یا روی رکورد قفل‌شده انجام نمی‌شود.
+        Route::middleware(['role:admin', 'permission:manage-bakery'])->group(function () {
+            Route::get('/records', [RecordController::class, 'hub']);
+            Route::get('/records/{type}', [RecordController::class, 'index']);
+            Route::get('/records/{type}/{id}', [RecordController::class, 'show']);
+            Route::put('/records/{type}/{id}', [RecordController::class, 'update']);
+            Route::delete('/records/{type}/{id}', [RecordController::class, 'destroy']);
+            // برخی شبکه‌ها بدنهٔ DELETE را می‌اندازند؛ همان کار با POST.
+            Route::post('/records/{type}/{id}/delete', [RecordController::class, 'destroy']);
+            Route::get('/audit-logs', [RecordController::class, 'audit']);
         });
 
     });

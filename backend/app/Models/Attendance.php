@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsAudit;
+
 use App\Models\Concerns\BelongsToBakery;
 use Illuminate\Database\Eloquent\Model;
 
 class Attendance extends Model
 {
-    use BelongsToBakery;
+    use BelongsToBakery, RecordsAudit;
 
     protected $fillable = [
         'user_id',
@@ -95,5 +97,10 @@ class Attendance extends Model
             'checked_out_at' => $this->checked_out_at?->toDateTimeString(),
             'worked_minutes' => $this->worked_minutes,
         ];
+    }
+
+    public function auditSubject(): ?string
+    {
+        return 'حضور '.($this->user?->name ?? '');
     }
 }

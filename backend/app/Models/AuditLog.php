@@ -40,6 +40,7 @@ class AuditLog extends Model
         'user_name',
         'before',
         'after',
+        'reason',
         'ip',
     ];
 

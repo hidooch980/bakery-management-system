@@ -108,7 +108,20 @@ class SalaryController extends Controller
             'note' => ['sometimes', 'nullable', 'string', 'max:500'],
             'recover_advances' => ['sometimes', 'boolean'],
             'recover_bread' => ['sometimes', 'boolean'],
+            'edit_reason' => ['sometimes', 'nullable', 'string', 'max:300'],
         ]);
+
+        // «اصلاح: …» دلیل اصلاح است، نه یادداشت فیش (نسخه‌های قبلی اپ آن را
+        // در note می‌فرستادند). دلیل در تاریخچه می‌نشیند و یادداشت فیش می‌ماند.
+        if (isset($data['note']) && preg_match('/^اصلاح:\s*(.*)$/us', $data['note'], $m)) {
+            $data['edit_reason'] ??= trim($m[1]);
+            unset($data['note']);
+        }
+        if (! empty($data['edit_reason'])) {
+            // ردِ تغییر دلیل را از همین درخواست می‌خواند.
+            $request->merge(['edit_reason' => trim($data['edit_reason'])]);
+        }
+        unset($data['edit_reason']);
 
         $this->validateGross($data, $salary);
         if (array_key_exists('paid_on', $data)) {

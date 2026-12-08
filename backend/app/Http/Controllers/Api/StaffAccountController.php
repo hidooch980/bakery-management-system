@@ -9,6 +9,7 @@ use App\Models\StaffAdjustment;
 use App\Models\StaffAdvance;
 use App\Models\User;
 use App\Support\AppCalendar;
+use App\Support\AuditReason;
 use App\Support\Money;
 use App\Support\SameBakery;
 use App\Traits\ApiResponse;
@@ -74,10 +75,16 @@ class StaffAccountController extends Controller
         $data = $request->validate([
             'amount' => [$kind === 'bread' ? 'nullable' : 'required', 'numeric', 'min:0'],
             'bread_count' => [$kind === 'bread' ? 'required' : 'nullable', 'integer', 'min:1', 'max:1000000'],
-            'note' => ['required', 'string', 'min:3', 'max:300'],
+            // دلیل اصلاح. نسخه‌های قبلی اپ آن را در `note` با پیشوند
+            // «اصلاح: » می‌فرستادند و همان روی یادداشت خود رکورد می‌نشست؛
+            // حالا دلیل فقط در تاریخچه ثبت می‌شود و یادداشت رکورد دست نمی‌خورد.
+            'edit_reason' => ['required_without:note', 'nullable', 'string', 'min:3', 'max:300'],
+            'note' => ['required_without:edit_reason', 'nullable', 'string', 'min:3', 'max:300'],
         ]);
 
-        return DB::transaction(function () use ($kind, $id, $data) {
+        $reason = trim((string) ($data['edit_reason'] ?? preg_replace('/^اصلاح:\s*/u', '', (string) $data['note'])));
+
+        return AuditReason::during($reason, fn () => DB::transaction(function () use ($kind, $id, $data) {
             $class = match ($kind) {
                 'advance' => StaffAdvance::class, 'bread' => Sale::class, default => StaffAdjustment::class
             };
@@ -86,7 +93,7 @@ class StaffAccountController extends Controller
                 if ($record->recoveries()->exists()) {
                     return $this->error('این مساعده در فیش تسویه شده؛ ابتدا فیش مرتبط را اصلاح کنید.', 409);
                 }
-                $record->update(['amount' => Money::toToman($data['amount']), 'note' => $data['note']]);
+                $record->update(['amount' => Money::toToman($data['amount'])]);
             } elseif ($kind === 'bread') {
                 abort_unless($record->payment_type === Sale::HOME_TYPE && $record->consumed_by_user_id !== null, 404);
                 if ($record->breadRecoveries()->exists() || $record->shortfall_settled_on !== null) {
@@ -97,15 +104,15 @@ class StaffAccountController extends Controller
                 if ($other + $data['bread_count'] > $batch->chane_count) {
                     return $this->error('مجموع نان از تعداد چانه بیشتر می‌شود.', 422);
                 }
-                $record->update(['bread_count' => $data['bread_count'], 'note' => $data['note']]);
+                $record->update(['bread_count' => $data['bread_count']]);
             } else {
                 if ($record->salary_payment_id !== null || $record->isAutomatic()) {
                     return $this->error('مورد خودکار یا لحاظ‌شده در فیش، از اینجا ویرایش نمی‌شود.', 409);
                 }
-                $record->update(['basis' => StaffAdjustment::BY_AMOUNT, 'amount' => Money::toToman($data['amount']), 'days' => null, 'reason' => $data['note']]);
+                $record->update(['basis' => StaffAdjustment::BY_AMOUNT, 'amount' => Money::toToman($data['amount']), 'days' => null]);
             }
 
             return $this->success(null, 'رکورد اصلی اصلاح شد.');
-        });
+        }));
     }
 }

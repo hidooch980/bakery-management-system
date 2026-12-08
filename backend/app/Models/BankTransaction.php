@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsAudit;
+
 use App\Models\Concerns\BelongsToBakery;
 use App\Support\AppCalendar;
 use App\Support\BankSmsMatcher;
@@ -10,7 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class BankTransaction extends Model
 {
-    use BelongsToBakery;
+    use BelongsToBakery, RecordsAudit;
 
     public const REASONS = [
         'manual' => 'ثبت دستی',
@@ -102,5 +104,16 @@ class BankTransaction extends Model
     public function getOccurredOnDisplayAttribute(): ?string
     {
         return AppCalendar::date($this->occurred_on);
+    }
+
+    /** فقط تراکنش دستی ثبت می‌شود؛ بقیه از رکورد اصلی‌شان ردگیری دارند. */
+    protected function shouldAudit(): bool
+    {
+        return $this->reason === 'manual' && $this->source_type === null;
+    }
+
+    public function auditSubject(): ?string
+    {
+        return 'تراکنش دستی '.($this->account?->title ?? '');
     }
 }

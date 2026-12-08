@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsAudit;
+
 use App\Models\Concerns\BelongsToBakery;
 use App\Support\AppCalendar;
 use App\Support\Jalali;
@@ -10,7 +12,7 @@ use Illuminate\Support\Carbon;
 
 class Holiday extends Model
 {
-    use BelongsToBakery;
+    use BelongsToBakery, RecordsAudit;
 
     public const TYPES = [
         'official' => 'تعطیل رسمی',

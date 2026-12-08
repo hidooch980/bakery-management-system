@@ -17,11 +17,19 @@ class ApiException implements Exception {
     this.statusCode,
     this.errors,
     this.isConnectivityError = false,
+    this.body,
   });
 
   final String message;
   final int? statusCode;
   final Map<String, dynamic>? errors;
+
+  /// پاسخ کامل سرور، برای خطاهایی که بیش از یک پیام دارند — مثلاً
+  /// `code: locked` با `action` در ویرایش سوابق.
+  final Map<String, dynamic>? body;
+
+  /// کد خطای ماشینی سرور (`locked`، `stale`، …) اگر فرستاده باشد.
+  String? get code => body?['code'] as String?;
 
   /// True when the request never reached the server at all — no signal, DNS
   /// failure, timeout — as opposed to the server answering with an error.
@@ -629,6 +637,7 @@ class ApiClient {
       body['message'] as String? ?? 'خطای نامشخص رخ داد.',
       statusCode: response.statusCode,
       errors: body['errors'] as Map<String, dynamic>?,
+      body: body,
     );
   }
 }

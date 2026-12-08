@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsAudit;
+
 use App\Models\Concerns\BelongsToBakery;
 use App\Models\Concerns\RemembersLedgerTotal;
 use App\Support\Money;
@@ -17,7 +19,7 @@ use Illuminate\Support\Collection;
  */
 class BankAccount extends Model
 {
-    use BelongsToBakery, RemembersLedgerTotal;
+    use BelongsToBakery, RemembersLedgerTotal, RecordsAudit;
 
     protected $fillable = [
         'title',
@@ -244,5 +246,11 @@ class BankAccount extends Model
         $banks = $active->where('is_cash_box', false)->values();
 
         return $banks->count() === 1 ? $banks->first() : null;
+    }
+
+    /** شمارهٔ حساب و کارت در ردِ تغییر نوشته نمی‌شود. */
+    protected function auditExcept(): array
+    {
+        return ['account_number', 'card_number', 'iban'];
     }
 }

@@ -1,3 +1,4 @@
+import 'records/records_screens.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/bakery.dart';
@@ -54,6 +55,15 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
       child: RoleHomeScaffold(
       api: widget.api,
       bakery: _bakery,
+      // «ویرایش سوابق» از هر تب یک لمس فاصله دارد.
+      actions: [
+        IconButton(
+          tooltip: 'ویرایش سوابق',
+          icon: const Icon(Icons.edit_note_rounded),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => RecordsHubScreen(api: widget.api))),
+        ),
+      ],
       tabs: [
         // First, and first for a reason: an answer before four tabs of
         // figures. «خلاصه» keeps everything it had for anyone who wants

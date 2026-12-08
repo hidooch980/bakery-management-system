@@ -418,6 +418,51 @@ class BakeryApi {
     return body['data'] as Map<String, dynamic>;
   }
 
+  // ------------------------------------------------- ویرایش سوابق (مدیر)
+  //
+  // ویرایش و حذف هیچ‌وقت در صف آفلاین نمی‌رود، چون پیش‌نمایش و قفل‌ها
+  // باید از وضع همین لحظهٔ سرور بیایند. فهرست‌ها بی‌آنتن هم دیده می‌شوند؛
+  // فرم ویرایش همیشه از سرور خوانده می‌شود.
+
+  Future<Map<String, dynamic>> recordsHub() async =>
+      keyedGroup((await _client.getCached('/records'))['data']);
+
+  Future<Map<String, dynamic>> recordList(String type,
+          {String? month, int page = 1}) async =>
+      (await _client.getCached('/records/$type', query: {
+        if (month != null) 'month': month,
+        'page': page,
+      }))['data'] as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> recordForm(String type, int id) async =>
+      (await _client.get('/records/$type/$id'))['data']
+          as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> saveRecord(
+      String type, int id, Map<String, dynamic> body) async {
+    final result = (await _client.put('/records/$type/$id', body))['data']
+        as Map<String, dynamic>;
+    if (result['preview'] != true) await _client.clearCache();
+    return result;
+  }
+
+  /// با POST، چون بدنهٔ DELETE (دلیل) در برخی شبکه‌ها می‌افتد.
+  Future<Map<String, dynamic>> deleteRecord(
+      String type, int id, Map<String, dynamic> body) async {
+    final result = (await _client.post('/records/$type/$id/delete', body))[
+        'data'] as Map<String, dynamic>;
+    if (result['preview'] != true) await _client.clearCache();
+    return result;
+  }
+
+  Future<Map<String, dynamic>> auditLogs(
+          {String? type, int? id, int page = 1}) async =>
+      (await _client.getCached('/audit-logs', query: {
+        if (type != null) 'type': type,
+        if (id != null) 'id': id,
+        'page': page,
+      }))['data'] as Map<String, dynamic>;
+
   Future<void> updateStaffEntry(
           String kind, int id, Map<String, dynamic> data) =>
       _client.patch('/staff-account-entries/$kind/$id', data);

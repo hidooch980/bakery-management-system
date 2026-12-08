@@ -114,7 +114,19 @@ class IncomeController extends Controller
     public function update(Request $request, Income $income): JsonResponse
     {
         $data = $this->validated($request);
-        unset($data['by_card'], $data['force']);
+        unset($data['force']);
+
+        // «کارتخوان بود» در اصلاح هم معنا دارد: اپ حساب انتخاب نمی‌کند،
+        // پس بدون این، تغییر نقد به کارت (یا برعکس) بی‌صدا دور ریخته می‌شد.
+        if (array_key_exists('by_card', $data) && ! $request->filled('bank_account_id')) {
+            $card = BankAccount::cardAccount();
+            if ($data['by_card']) {
+                $data['bank_account_id'] = $card?->id ?? $income->bank_account_id;
+            } elseif ($card && $income->bank_account_id === $card->id) {
+                $data['bank_account_id'] = BankAccount::cashBox()?->id ?? BankAccount::defaultAccount()?->id;
+            }
+        }
+        unset($data['by_card']);
 
         $income->update($data);
 
