@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../shared/deliveries_screen.dart';
+import '../shared/delivery_form_screen.dart';
 import '../../utils/formatters.dart';
 import 'flour_day_screen.dart';
 
@@ -253,6 +255,34 @@ class _SellerHomeScreenState extends State<SellerHomeScreen> {
         ],
       ),
       const SizedBox(height: 14),
+      // «ثبت تحویل بار»: فروشنده همان کسی است که دمِ ماشین ایستاده.
+      if (user?.can('record-purchase') ?? false) ...[
+        Row(children: [
+          Expanded(
+            child: FilledButton.icon(
+              key: const ValueKey('seller-delivery-open'),
+              onPressed: () async {
+                if (await DeliveryFormScreen.open(context, widget.api)) {
+                  _reload();
+                }
+              },
+              icon: const Icon(Icons.local_shipping_rounded,
+                  size: IconSize.button),
+              label: const Text('ثبت تحویل بار'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => DeliveriesScreen(api: widget.api))),
+              icon: const Icon(Icons.history_rounded, size: IconSize.button),
+              label: const Text('تحویل‌های بار'),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 14),
+      ],
       // The seller is the one on the floor holding a phone, so they mark
       // in the bakers who are not.
       AttendanceCard(api: widget.api, canRecordForOthers: true),

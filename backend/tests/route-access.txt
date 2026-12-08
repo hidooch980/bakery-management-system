@@ -41,6 +41,7 @@ GET api/v1/cash-counts                                      admin
 GET api/v1/chane-board                                      admin, chane_gir, seller, shater
 GET api/v1/chane-entries/my-history                         admin, chane_gir, seller
 GET api/v1/chane-entries/pending                            admin, seller
+GET api/v1/chane-entries/shapers                            admin, chane_gir, seller
 GET api/v1/consignment-flour                                admin, seller
 GET api/v1/consignment-flour/balance                        admin, seller
 GET api/v1/consignment-flour/partners                       admin, seller
@@ -50,9 +51,13 @@ GET api/v1/customer-debts                                   admin
 GET api/v1/customers                                        (any signed-in)
 GET api/v1/customers/types                                  (any signed-in)
 GET api/v1/customers/{customer}/interactions                admin
+GET api/v1/deliveries                                       admin, seller
+GET api/v1/deliveries/options                               admin, seller
+GET api/v1/deliveries/pending                               admin
 GET api/v1/devices                                          (any signed-in)
 GET api/v1/diesel/ledger                                    admin, seller
 GET api/v1/diesel/quota                                     admin, seller
+GET api/v1/diesel/tank                                      admin, seller
 GET api/v1/dough-entries/my-history                         admin, dough_maker, seller
 GET api/v1/dough-entries/pending                            admin, chane_gir, seller
 GET api/v1/expenses                                         admin
@@ -129,6 +134,7 @@ GET api/v1/seller-accounts/{seller}/breakdown               admin
 GET api/v1/seller-accounts/{seller}/daily-report            admin
 GET api/v1/seller-accounts/{seller}/history                 admin
 GET api/v1/seller-accounts/{seller}/ledger                  admin
+GET api/v1/seller-page                                      admin
 GET api/v1/seller-warning-rules                             admin
 GET api/v1/settlement-requests                              admin, seller
 GET api/v1/settlement-requests/account                      admin, seller
@@ -203,7 +209,10 @@ POST api/v1/consignment-flour/{consignment}/returns         admin, seller
 POST api/v1/customer-debts/{customer}/settle                admin
 POST api/v1/customers                                       admin
 POST api/v1/customers/{customer}/interactions               admin
+POST api/v1/deliveries                                      admin, seller
+POST api/v1/deliveries/complete                             admin
 POST api/v1/diesel/deliveries                               admin, seller
+POST api/v1/diesel/tank-readings                            admin, seller
 POST api/v1/dough-entries                                   admin, dough_maker, seller
 POST api/v1/expenses                                        admin
 POST api/v1/flour-allocations                               admin, seller

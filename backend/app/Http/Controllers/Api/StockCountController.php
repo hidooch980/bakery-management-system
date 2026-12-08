@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\InventoryItem;
+use App\Models\Sale;
 use App\Models\StockCount;
 use App\Support\AppCalendar;
+use App\Support\Jalali;
+use App\Support\Reports\Fa;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -54,7 +57,64 @@ class StockCountController extends Controller
                 ? (int) $last->counted_at->startOfDay()->diffInDays(now()->startOfDay())
                 : null,
             'counts' => $counts->map(fn (StockCount $c) => $this->present($c))->values(),
+            // «اختلاف» آخرین شمارش به کیسه، و اینکه شمارش‌ها چند بار با دفتر فرق داشتند.
+            'last' => $last ? $this->lastPayload($item, $last) : null,
+            'history_note' => $this->historyNote($item, $counts),
+            'waste' => $item->key === InventoryItem::FLOUR ? $this->wastePayload() : null,
         ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function lastPayload(InventoryItem $item, StockCount $count): array
+    {
+        $gap = $count->difference;
+        $bag = $this->bagWeight($item);
+        $unit = $bag > 0 ? 'کیسه' : $item->unit;
+        $show = fn (float $q) => Fa::number($bag > 0 ? $q / $bag : $q, 1).' '.$unit;
+
+        return [
+            'date' => Fa::digits((string) Jalali::format($count->counted_at, 'j F')),
+            'counted' => $show((float) $count->counted_quantity),
+            'expected' => $show((float) $count->expected_quantity),
+            'difference' => $count->is_exact ? 'می‌خواند' : $show(abs($gap)).($gap > 0 ? ' بیشتر' : ' کمتر'),
+            'tone' => $count->is_exact ? null : ($gap > 0 ? 'warn' : 'bad'),
+        ];
+    }
+
+    /** «از ۶ شمارش، ۵ تا با سیستم فرق داشته. بزرگ‌ترین اختلاف ...» */
+    private function historyNote(InventoryItem $item, $counts): ?string
+    {
+        if ($counts->count() < 2) {
+            return null;
+        }
+        $off = $counts->filter(fn (StockCount $c) => ! $c->is_exact);
+        if ($off->isEmpty()) {
+            return 'از '.Fa::number($counts->count()).' شمارش، همه با سیستم خواندند.';
+        }
+        $worst = $off->sortByDesc(fn (StockCount $c) => abs($c->difference))->first();
+        $bag = $this->bagWeight($item);
+        $unit = $bag > 0 ? 'کیسه' : $item->unit;
+        $show = fn (float $q) => Fa::number($bag > 0 ? $q / $bag : $q, 1).' '.$unit;
+
+        return 'از '.Fa::number($counts->count()).' شمارش، '.Fa::number($off->count()).' تا با سیستم فرق داشته. '
+            .'بزرگ‌ترین اختلاف '.Fa::digits((string) Jalali::format($worst->counted_at, 'j F')).' بود: '
+            .'شمارش '.$show((float) $worst->counted_quantity).' و سیستم '.$show((float) $worst->expected_quantity).'.';
+    }
+
+    /** ضایعات ثبت‌شدهٔ این ماه؛ اگر هیچ‌وقت ثبت نشده، یادآوری. */
+    private function wastePayload(): array
+    {
+        [$from, $to] = Jalali::currentMonthRange();
+        $month = (int) Sale::query()->where('payment_type', Sale::WASTE_TYPE)
+            ->whereBetween('created_at', [$from, $to->copy()->endOfDay()])->sum('bread_count');
+        $ever = Sale::query()->where('payment_type', Sale::WASTE_TYPE)->exists();
+
+        return [
+            'month_loaves' => $month,
+            'month_display' => Fa::number($month).' نان',
+            'never_recorded' => ! $ever,
+            'hint' => $ever ? null : 'اگر نان سوخت یا خراب شد، با نوع «ضایعات» ثبت شود تا داخل کسری نرود.',
+        ];
     }
 
     public function store(Request $request): JsonResponse

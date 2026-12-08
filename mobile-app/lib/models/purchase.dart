@@ -86,6 +86,7 @@ class PurchaseOptions {
     required this.goods,
     required this.accounts,
     required this.currencyLabel,
+    this.receivers = const [],
   });
 
   factory PurchaseOptions.fromJson(Map<String, dynamic> json) =>
@@ -103,7 +104,15 @@ class PurchaseOptions {
             .map(PayingAccount.fromJson)
             .toList(),
         currencyLabel: json['currency_label'] as String? ?? '',
+        receivers: [
+          for (final r in ((json['receivers'] as List?) ?? const [])
+              .cast<Map<String, dynamic>>())
+            (id: (r['id'] as num).toInt(), name: r['name'] as String? ?? ''),
+        ],
       );
+
+  /// «تحویل‌گیرنده»: مدیر و فروشنده‌ها.
+  final List<({int id, String name})> receivers;
 
   final List<Supplier> suppliers;
   final List<PurchasableGood> goods;

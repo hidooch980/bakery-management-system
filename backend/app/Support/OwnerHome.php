@@ -2,12 +2,16 @@
 
 namespace App\Support;
 
+use App\Filament\Pages\DieselMonthlyReport;
 use App\Filament\Pages\Reports\YieldReportPage;
 use App\Filament\Resources\FlourAllocationResource;
 use App\Filament\Resources\InventoryItemResource;
+use App\Models\DieselAllocation;
 use App\Models\FlourAllocationPeriod;
+use App\Models\Holiday;
 use App\Models\InventoryItem;
 use App\Models\Sale;
+use App\Models\SettlementRequest;
 use App\Models\User;
 use App\Support\Reports\Fa;
 use App\Support\Reports\Figures;
@@ -54,6 +58,9 @@ final class OwnerHome
 
     public const MAX_TASKS = 3;
 
+    /** برای پیدا کردن آخرین روز کاری، حداکثر چند روز عقب برویم. */
+    public const WORKING_DAY_LOOKBACK = 7;
+
     /** @return array<string, mixed> */
     public static function build(?Carbon $now = null): array
     {
@@ -61,26 +68,35 @@ final class OwnerHome
         $today = $now->copy()->startOfDay();
         $yesterday = $today->copy()->subDay();
 
-        $day = self::day($yesterday);
-        $before = self::day($yesterday->copy()->subDay());
+        // روز قبل؛ اگر روز قبل تعطیل ثبت شده، آخرین روز کاری پیش از آن.
+        $day = self::shownDay($yesterday);
+        // مقایسه با آخرین روز کاری پیش از آن، نه لزوماً روز تقویمی قبل:
+        // بعد از یک روز تعطیل (بی‌خمیر، بی‌چانه، بی‌فروش) به روز کاری قبلی می‌رود.
+        $before = self::lastWorkingDayBefore($day['from']);
         $shortLimit = self::SHORTAGE_LIMIT_LOAVES;
 
         return [
             'title' => 'خانه مدیر',
             'today_label' => 'امروز',
             'date' => Fa::digits(Jalali::longDate($now)),
+            // درخواست تسویهٔ منتظر، بالای خانه؛ مبلغ فقط همین‌جا می‌آید.
+            'settlement' => self::settlement($now),
             'figures' => self::figures($now),
             'path' => [
-                'date' => Fa::digits(Jalali::longDate($yesterday)),
+                'date' => Fa::digits(Jalali::longDate($day['from'])),
                 'has_data' => $day['has_data'],
                 'sentence' => self::sentence($day, $before, $shortLimit),
                 'steps' => $day['has_data'] ? self::steps($day, $before, $shortLimit) : [],
                 'trend' => self::trend($now),
             ],
             'tasks' => array_slice(array_values(array_filter([
+                // فقط وقتی فروشنده باری بی‌قیمت ثبت کرده باشد.
+                SellerDelivery::ownerTask($now),
                 self::shortageTask($day, $shortLimit),
                 self::naninoTask($today),
                 self::flourTask(),
+                // برآورد منفی باک؛ بعد از کارهای فوری‌تر.
+                self::dieselTankTask($now),
             ])), 0, self::MAX_TASKS),
             'empty_tasks' => 'امروز کاری لازم نیست',
             'thresholds' => [
@@ -139,6 +155,7 @@ final class OwnerHome
         return [
             'from' => $from,
             'to' => $to,
+            'date' => $from,
             'bags' => (float) $prod['bags'],
             'chane' => (int) $prod['chane'],
             'per_bag' => $prod['per_bag'],
@@ -146,6 +163,53 @@ final class OwnerHome
             'shortage' => Figures::shortfallLoaves($sales),
             'has_data' => $prod['bags'] > 0 || $prod['chane'] > 0 || Figures::totalLoaves($sales) > 0,
         ];
+    }
+
+    /** روز قبل، مگر اینکه روز قبل تعطیل ثبت شده باشد؛ آن‌وقت آخرین روز کاری. */
+    private static function shownDay(Carbon $yesterday): array
+    {
+        $day = self::day($yesterday);
+        if ($day['has_data'] || ! self::isHoliday($yesterday)) {
+            return $day;
+        }
+        $earlier = self::lastWorkingDayBefore($yesterday->copy()->startOfDay());
+
+        return $earlier['has_data'] ? $earlier : $day;
+    }
+
+    /**
+     * آخرین روز کاری پیش از یک روز: نزدیک‌ترین روزی که خمیر، چانه یا فروشی
+     * دارد، تا یک هفته عقب. روز تعطیل چیزی ثبت نمی‌کند، پس رد می‌شود.
+     */
+    private static function lastWorkingDayBefore(Carbon $start, int $maxDays = self::WORKING_DAY_LOOKBACK): array
+    {
+        $cursor = $start->copy()->startOfDay()->subDay();
+        $first = null;
+        for ($i = 0; $i < $maxDays; $i++) {
+            $day = self::day($cursor);
+            $first ??= $day;
+            if ($day['has_data']) {
+                return $day;
+            }
+            $cursor->subDay();
+        }
+
+        return $first;
+    }
+
+    private static function isHoliday(Carbon $date): bool
+    {
+        try {
+            return Holiday::query()->whereDate('date', $date->toDateString())->exists();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /** «روز قبل»، یا تاریخ روز اگر روز نشان‌داده‌شده دیروز نیست. */
+    private static function dayWord(array $day): string
+    {
+        return $day['date']->isSameDay(now()->subDay()) ? 'روز قبل' : (string) Fa::digits(Jalali::format($day['date'], 'j F'));
     }
 
     /**
@@ -186,13 +250,21 @@ final class OwnerHome
             $bad[] = ['کسری از حد گذشت', 'bad'];
         }
 
+        // بعد از تعطیلی، مقایسه با آخرین روز کاری است و همین در جمله گفته می‌شود.
+        $word = isset($day['date']) ? self::dayWord($day) : 'روز قبل';
+        $gap = $comparable && isset($day['date'], $before['date'])
+            && ! $before['date']->isSameDay($day['date']->copy()->subDay());
+        $against = $gap ? 'آخرین روز کاری، '.Fa::digits(Jalali::format($before['date'], 'j F')) : null;
+
         if ($good === [] && $bad === []) {
             return self::plain($comparable
-                ? 'روز قبل فروش و بازده نسبت به روز پیش از آن تغییر چشمگیری نداشت.'
-                : 'برای روز پیش از آن داده‌ای نیست، پس روز قبل با چیزی مقایسه نشد.');
+                ? ($against
+                    ? $word.' فروش و بازده نسبت به '.$against.' تغییر چشمگیری نداشت.'
+                    : $word.' فروش و بازده نسبت به روز پیش از آن تغییر چشمگیری نداشت.')
+                : 'برای روز پیش از آن داده‌ای نیست، پس '.$word.' با چیزی مقایسه نشد.');
         }
 
-        $parts = [['text' => 'روز قبل ', 'tone' => null]];
+        $parts = [['text' => $word.' ', 'tone' => null]];
         $join = function (array $items) use (&$parts) {
             foreach ($items as $i => [$text, $tone]) {
                 if ($i > 0) {
@@ -206,6 +278,9 @@ final class OwnerHome
             $parts[] = ['text' => '، ولی ', 'tone' => null];
         }
         $join($bad);
+        if ($against) {
+            $parts[] = ['text' => '، نسبت به '.$against, 'tone' => null];
+        }
         $parts[] = ['text' => '.', 'tone' => null];
 
         return ['text' => implode('', array_column($parts, 'text')), 'parts' => $parts];
@@ -236,7 +311,10 @@ final class OwnerHome
         ];
     }
 
-    /** میانگین ماهانهٔ چانه در کیسه، از قدیمی‌ترین ماهِ دارای داده تا تازه‌ترین. */
+    /**
+     * روند ماهانه: میانگین چانه در کیسه، و کسری روزانه (نان کسری ماه تقسیم
+     * بر روزهای کاری همان ماه)، از قدیمی‌ترین ماهِ دارای داده تا تازه‌ترین.
+     */
     private static function trend(Carbon $now): ?array
     {
         $ranges = [];
@@ -250,23 +328,50 @@ final class OwnerHome
         $months = [];
         foreach ($ranges as [$from, $to]) {
             $prod = Figures::production($from, $to);
-            if ($prod['per_bag'] !== null) {
-                $months[] = ['month' => (string) Jalali::format($from, 'F'), 'per_bag' => $prod['per_bag']];
+            $days = (int) Sale::query()->whereBetween('created_at', [$from, $to])
+                ->selectRaw('count(distinct date(created_at)) as c')->value('c');
+            $short = $days > 0 ? Figures::shortfallLoaves(Figures::salesByType($from, $to)) / $days : null;
+            if ($prod['per_bag'] !== null || $short !== null) {
+                $months[] = [
+                    'month' => (string) Jalali::format($from, 'F'),
+                    'per_bag' => $prod['per_bag'],
+                    'shortage_per_day' => $short === null ? null : round($short, 1),
+                ];
             }
         }
 
-        if ($months === []) {
+        $yield = array_values(array_filter($months, fn ($m) => $m['per_bag'] !== null));
+        $short = array_values(array_filter($months, fn ($m) => $m['shortage_per_day'] !== null));
+        if ($yield === [] && $short === []) {
             return null;
         }
 
-        $first = $months[0];
-        $last = $months[count($months) - 1];
-        $text = count($months) === 1
-            ? 'میانگین ماهانهٔ بازده: '.Fa::number($last['per_bag'], 1).' چانه در کیسه '.$last['month']
-            : 'میانگین ماهانهٔ بازده: '.Fa::number($first['per_bag'], 1).' چانه در کیسه '.$first['month']
-                .' ← '.Fa::number($last['per_bag'], 1).' '.$last['month'];
+        $text = null;
+        if ($yield !== []) {
+            $first = $yield[0];
+            $last = $yield[count($yield) - 1];
+            $text = count($yield) === 1
+                ? 'بازده ماهانه: '.Fa::number($last['per_bag'], 1).' '.$last['month']
+                : 'بازده ماهانه: '.Fa::number($first['per_bag'], 1).' '.$first['month']
+                    .' ← '.Fa::number($last['per_bag'], 1).' '.$last['month'];
+        }
 
-        return ['text' => $text, 'months' => $months];
+        $shortText = null;
+        if ($short !== []) {
+            $first = $short[0];
+            $last = $short[count($short) - 1];
+            $shortText = count($short) === 1
+                ? 'کسری روزانه: حدود '.Fa::number($last['shortage_per_day'], 0).' نان '.$last['month']
+                : 'کسری روزانه: حدود '.Fa::number($first['shortage_per_day'], 0).' نان '.$first['month']
+                    .' ← '.Fa::number($last['shortage_per_day'], 0).' نان '.$last['month'];
+        }
+
+        return [
+            'text' => $text ?? $shortText,
+            'shortage_text' => $text === null ? null : $shortText,
+            'lines' => array_values(array_filter([$text, $shortText])),
+            'months' => $months,
+        ];
     }
 
     /** کسری روز قبل از حد گذشته باشد. عدد کسری تکرار نمی‌شود؛ آن در مسیر است. */
@@ -330,6 +435,88 @@ final class OwnerHome
                 'tableAction' => 'readerFigures',
                 'tableActionRecord' => $period->flour_allocation_id,
             ])),
+        ];
+    }
+
+    /**
+     * برآورد باک منفی است: سطح واقعی باک را ثبت کنید. عدد منفی اینجا نشان
+     * داده نمی‌شود، چون سطح واقعی نیست.
+     */
+    private static function dieselTankTask(Carbon $now): ?array
+    {
+        try {
+            if (! DieselAllocation::query()->exists()) {
+                return null;
+            }
+            $neg = DieselLedger::negativeSince($now);
+        } catch (\Throwable) {
+            return null;
+        }
+        if ($neg['since'] === null) {
+            return null;
+        }
+
+        return [
+            'key' => 'diesel_tank',
+            'tone' => 'warn',
+            'title' => 'سطح واقعی باک گازوئیل را ثبت کنید',
+            'detail' => 'برآورد باک از '.Jalali::format($neg['since'], 'F').' منفی است',
+            'action' => 'ثبت',
+            'app' => ['type' => 'tank', 'key' => 'warehouse', 'title' => 'باک گازوئیل'],
+            'panel_url' => self::url(fn () => DieselMonthlyReport::getUrl()),
+        ];
+    }
+
+    /**
+     * قدیمی‌ترین درخواست تسویهٔ منتظر: نام فروشنده، مبلغ و راه تحویل؛ با
+     * مانده‌ای که مرحلهٔ تأیید نشان می‌دهد. تأیید و رد همان مسیرهای قبلی‌اند.
+     */
+    public static function settlement(?Carbon $now = null): ?array
+    {
+        $now = ($now ?? now())->copy();
+        $pending = SettlementRequest::query()->pending()->with('user:id,name')
+            ->oldest('created_at')->oldest('id')->get();
+        $request = $pending->first();
+        if (! $request || ! $request->user) {
+            return null;
+        }
+
+        $cash = (float) $request->paid_cash;
+        $card = (float) $request->paid_card;
+        $amount = (float) $request->amount;
+        if ($cash <= 0 && $card <= 0) {
+            $cash = $amount;
+        }
+        $kind = match (true) {
+            $cash > 0 && $card > 0 => 'نقد و کارتخوان',
+            $card > 0 => 'کارتخوان',
+            default => 'تحویل نقدی',
+        };
+        $balance = (float) SellerSettlement::runningBalanceFor($request->user)['balance'];
+        $after = max(0.0, $balance - $amount);
+        $at = $request->created_at;
+        $when = $at === null ? '' : ($at->isSameDay($now) ? 'امروز' : ($at->isSameDay($now->copy()->subDay()) ? 'دیروز' : Jalali::format($at, 'j F')))
+            .' '.$at->format('H:i');
+
+        return [
+            'id' => $request->id,
+            'seller' => $request->user->name,
+            'kind_label' => $kind,
+            'amount' => Money::convert($amount),
+            'value' => Fa::number(Money::convert($amount)),
+            'unit' => Money::label(),
+            'time_label' => Fa::digits(trim($when)),
+            'paid_cash' => $cash > 0 ? Fa::number(Money::convert($cash)).' '.Money::label() : null,
+            'paid_card' => $card > 0 ? Fa::number(Money::convert($card)).' '.Money::label() : null,
+            'needs_account' => $card > 0,
+            'balance_after' => Fa::number(Money::convert($after)).' '.Money::label(),
+            'note' => $request->note,
+            'others' => max(0, $pending->count() - 1),
+            'confirm_text' => 'با تأیید، مبلغ به '.match (true) {
+                $cash > 0 && $card > 0 => 'صندوق و حساب کارتخوان',
+                $card > 0 => 'حساب کارتخوان',
+                default => 'صندوق',
+            }.' اضافه می‌شود و از حساب فروشنده کم می‌شود. بدهی باقی‌مانده سر جایش می‌ماند.',
         ];
     }
 

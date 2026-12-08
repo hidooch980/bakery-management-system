@@ -9,6 +9,7 @@ import '../models/entries.dart';
 import '../models/my_bakery.dart';
 import '../models/payroll.dart';
 import '../models/penalty_request.dart';
+import '../models/delivery.dart';
 import '../models/purchase.dart';
 import '../models/staff_adjustment.dart';
 import '../models/stock_count.dart';
@@ -319,6 +320,9 @@ class BakeryApi {
     required double sprayFlourKg,
     List<int>? trays,
 
+    /// چانه‌گیری که این چانه را گرفت، اگر کسی جز ثبت‌کننده باشد.
+    int? chaneGirId,
+
     /// Repeats a shaping the server refused because today's batch is
     /// already recorded. Set only after the person has been shown that
     /// and said this is genuinely a second one — the same shape
@@ -334,6 +338,7 @@ class BakeryApi {
         'spray_flour_kg': sprayFlourKg,
         if (force) 'force': true,
         if (trays != null && trays.isNotEmpty) 'trays': trays,
+        if (chaneGirId != null) 'chane_gir_id': chaneGirId,
       },
       label: 'چانه — $chaneCount عدد',
     );
@@ -500,6 +505,7 @@ class BakeryApi {
     String? attemptKey,
     bool recoverAdvances = true,
     bool recoverBread = true,
+    bool recoverSellerDebt = false,
   }) async {
     final body = await _client.post(
         '/salaries',
@@ -511,6 +517,8 @@ class BakeryApi {
           'deduction': deduction,
           'recover_advances': recoverAdvances,
           'recover_bread': recoverBread,
+          // پیش‌فرض خاموش؛ فقط وقتی مدیر برای فروشنده روشنش کند.
+          if (recoverSellerDebt) 'recover_seller_debt': true,
           if (paidOn != null) 'paid_on': paidOn,
           // Null when it came out of the till, which is a real answer. Sent
           // either way: without it the payslip records the cost and moves no
@@ -1790,6 +1798,40 @@ class BakeryApi {
   Future<void> removeDieselDelivery(int id) =>
       _client.delete('/diesel/deliveries/$id');
 
+  /// باک گازوئیل: برآورد فعلی، از کدام ماه منفی است و آخرین سطح واقعی.
+  Future<Map<String, dynamic>> dieselTank() async {
+    final body = await _client.getCached('/diesel/tank');
+
+    return body['data'] as Map<String, dynamic>;
+  }
+
+  /// سطح واقعی باک؛ برآورد از این لحظه به بعد از همین عدد حساب می‌شود.
+  /// صف نمی‌شود: اندازه‌ای که دیر برسد، دربارهٔ لحظهٔ دیگری است.
+  Future<Map<String, dynamic>> recordTankReading(double litres,
+      {String? note}) async {
+    final body = await _client.post('/diesel/tank-readings', {
+      'litres': litres,
+      if (note != null && note.isNotEmpty) 'note': note,
+    });
+
+    return body['data'] as Map<String, dynamic>;
+  }
+
+  /// چانه‌گیرهای فعال همین نانوایی، برای انتخاب هنگام ثبت چانه.
+  Future<Map<String, dynamic>> chaneShapers() async {
+    final body = await _client.getCached('/chane-entries/shapers');
+
+    return body['data'] as Map<String, dynamic>;
+  }
+
+  /// گزارش فروشنده (طرح ۲)؛ بی‌[sellerId] اولین فروشندهٔ فعال.
+  Future<Map<String, dynamic>> sellerPage({int? sellerId}) async {
+    final body = await _client.getCached('/seller-page',
+        query: {if (sellerId != null) 'seller': '$sellerId'});
+
+    return body['data'] as Map<String, dynamic>;
+  }
+
   /// Changes what a sack earns this month, and with it the default the
   /// next month starts from.
   Future<DieselQuota?> setDieselRate({
@@ -2051,6 +2093,7 @@ class BakeryApi {
     bool paidInCash = false,
     String? note,
     bool force = false,
+    int? receivedBy,
   }) async {
     final body = await _client.postOrQueue(
       '/purchases',
@@ -2069,6 +2112,7 @@ class BakeryApi {
         if (bankAccountId != null) 'bank_account_id': bankAccountId,
         if (paidInCash) 'paid_in_cash': true,
         if (note != null && note.isNotEmpty) 'note': note,
+        if (receivedBy != null) 'received_by': receivedBy,
         'items': lines.map((line) => line.toJson()).toList(),
       },
       label: 'فاکتور خرید — ${_purchaseLabel(supplierName, invoiceNo)}',
@@ -2094,6 +2138,64 @@ class BakeryApi {
     final number = invoiceNo?.trim() ?? '';
 
     return number.isEmpty ? 'بدون نام' : 'فاکتور $number';
+  }
+
+  // ------------------------------------------------- «ثبت تحویل بار»
+
+  /// موجودی، دفعهٔ قبل، معمول و سهمیه، برای هشدارهای کنار هر ردیف.
+  Future<DeliveryOptions> deliveryOptions() async {
+    final body = await _client.getCached('/deliveries/options');
+    return DeliveryOptions.fromJson(body['data'] as Map<String, dynamic>);
+  }
+
+  /// آنچه دمِ در رسید، بی‌قیمت. بی‌اینترنت در صف می‌ماند، مثل «ثبت محموله».
+  Future<({int pendingCount, bool queued})> recordDelivery({
+    required Map<String, double> bags,
+    double litres = 0,
+    String? docketNumber,
+  }) async {
+    final body = await _client.postOrQueue(
+      '/deliveries',
+      {
+        for (final e in bags.entries)
+          if (e.value > 0) e.key: e.value,
+        if (litres > 0) 'diesel': litres,
+        if (docketNumber != null && docketNumber.trim().isNotEmpty)
+          'docket_number': docketNumber.trim(),
+      },
+      label: 'تحویل بار',
+    );
+    if (body['queued'] == true) return (pendingCount: 0, queued: true);
+    final data = body['data'] as Map<String, dynamic>? ?? const {};
+    return (
+      pendingCount: (data['pending_count'] as num?)?.toInt() ?? 0,
+      queued: false
+    );
+  }
+
+  /// «تحویل‌های بار»: تازه‌ترین اول؛ مبلغ فقط برای مدیر می‌آید.
+  Future<DeliveryHistory> deliveries({String? item}) async {
+    final body = await _client.getCached('/deliveries',
+        query: {if (item != null) 'item': item});
+    return DeliveryHistory.fromJson(body['data'] as Map<String, dynamic>);
+  }
+
+  Future<PendingDeliveries> pendingDeliveries() async {
+    final body = await _client.getCached('/deliveries/pending');
+    return PendingDeliveries.fromJson(body['data'] as Map<String, dynamic>);
+  }
+
+  /// نرخ هر کیسه به واحد نمایش (ریال) فرستاده می‌شود.
+  Future<int> completeDeliveries({
+    required List<Map<String, dynamic>> purchases,
+    required List<Map<String, dynamic>> diesel,
+  }) async {
+    final body = await _client.post('/deliveries/complete', {
+      'purchases': purchases,
+      'diesel': diesel,
+    });
+    final data = body['data'] as Map<String, dynamic>? ?? const {};
+    return (data['pending_count'] as num?)?.toInt() ?? 0;
   }
 
   /// What this person has written down. Their own, not the shop's.

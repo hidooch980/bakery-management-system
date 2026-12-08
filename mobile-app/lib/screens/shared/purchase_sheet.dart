@@ -45,6 +45,9 @@ class _PurchaseSheetState extends State<PurchaseSheet> {
   String? _error;
 
   Supplier? _supplier;
+
+  /// «تحویل‌گیرنده»: خالی یعنی همان کسی که ثبت می‌کند.
+  int? _receiver;
   final _newSupplier = TextEditingController();
   final _invoiceNo = TextEditingController();
   final _paid = TextEditingController();
@@ -180,6 +183,7 @@ class _PurchaseSheetState extends State<PurchaseSheet> {
         invoiceNo: _invoiceNo.text.trim(),
         paidAmount: double.tryParse(_paid.text.trim()) ?? 0,
         force: force,
+        receivedBy: _receiver,
       );
     } on ApiException catch (e) {
       if (e.statusCode == 409) {
@@ -260,6 +264,28 @@ class _PurchaseSheetState extends State<PurchaseSheet> {
               else ...[
                 _supplierField(options),
                 const SizedBox(height: 12),
+
+                if (options.receivers.isNotEmpty) ...[
+                  DropdownButtonFormField<int?>(
+                    key: const ValueKey('purchase-receiver'),
+                    initialValue: _receiver,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'تحویل‌گیرنده',
+                      prefixIcon: Icon(Icons.person_pin_rounded),
+                    ),
+                    items: [
+                      const DropdownMenuItem<int?>(
+                          value: null, child: Text('خودم')),
+                      for (final r in options.receivers)
+                        DropdownMenuItem<int?>(value: r.id, child: Text(r.name)),
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (v) => setState(() => _receiver = v),
+                  ),
+                  const SizedBox(height: 12),
+                ],
 
                 TextField(
                   controller: _invoiceNo,

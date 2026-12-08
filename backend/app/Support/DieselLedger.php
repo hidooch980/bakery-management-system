@@ -4,9 +4,11 @@ namespace App\Support;
 
 use App\Models\DieselAllocation;
 use App\Models\DieselDelivery;
+use App\Models\DieselTankReading;
 use App\Models\DoughEntry;
 use App\Models\FlourAllocation;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 /** گردش پیوستهٔ سهمیه و باک؛ انتقال مانده با محاسبه است و تراکنش تازه ایجاد نمی‌کند. */
@@ -37,8 +39,90 @@ class DieselLedger
         return round($opening - (float) $delivered, 2);
     }
 
+    /**
+     * آخرین اندازه‌گیری واقعی باک پیش از این لحظه، اگر جدولش نصب شده باشد.
+     */
+    public static function lastReading(Carbon $before): ?DieselTankReading
+    {
+        static $installed = null;
+        $installed ??= Schema::hasTable('diesel_tank_readings');
+        if (! $installed) {
+            return null;
+        }
+
+        return DieselTankReading::query()
+            ->where('measured_at', '<=', $before)
+            ->orderByDesc('measured_at')->orderByDesc('id')
+            ->first();
+    }
+
+    /**
+     * برآورد باک در یک لحظه: از آخرین اندازه‌گیری واقعی (اگر هست) به‌علاوهٔ
+     * تحویل‌ها منهای مصرف تخمینی پخت پس از آن. بدون اندازه‌گیری، همان
+     * گردش کامل از ابتدا.
+     */
+    public static function tankAt(Carbon $at): float
+    {
+        $reading = self::lastReading($at);
+        if (! $reading) {
+            return self::tankOpening($at)['litres'];
+        }
+
+        $since = $reading->measured_at->copy();
+        // تحویلِ همان روزِ اندازه‌گیری، داخل همان اندازه‌گیری حساب شده است.
+        $delivered = (float) DieselDelivery::query()
+            ->where('received_on', '>', $since->toDateString())
+            ->where('received_on', '<=', $at->toDateString())
+            ->sum('litres');
+
+        $rates = DieselAllocation::query()->orderBy('month_start')->orderBy('id')->get()
+            ->mapWithKeys(fn ($q) => [Jalali::format($q->month_start, 'Y/m') => $q->litres_per_bag]);
+        $default = DieselAllocation::rateInForce();
+        $consumed = 0.0;
+        $days = DoughEntry::query()->where('created_at', '>', $since)->where('created_at', '<=', $at)
+            ->selectRaw('DATE(created_at) as day, SUM(bag_count) as bags')->groupByRaw('DATE(created_at)')->get();
+        foreach ($days as $day) {
+            $key = Jalali::format(FlourAllocation::monthStartFor(Carbon::parse($day->day)), 'Y/m');
+            $consumed += round((float) $day->bags * (float) ($rates[$key] ?? $default), 2);
+        }
+
+        return round((float) $reading->litres + $delivered - $consumed, 2);
+    }
+
+    /**
+     * از کدام ماه برآورد باک پیوسته منفی است؛ اگر الان منفی نیست، null.
+     *
+     * @return array{litres: float, since: ?Carbon}
+     */
+    public static function negativeSince(?Carbon $now = null, int $months = 12): array
+    {
+        $now = ($now ?? now())->copy();
+        $current = self::tankAt($now);
+        if ($current >= 0) {
+            return ['litres' => $current, 'since' => null];
+        }
+
+        $since = FlourAllocation::monthStartFor($now)->copy();
+        $cursor = $since->copy();
+        for ($i = 0; $i < $months; $i++) {
+            $end = $cursor->copy()->subDay()->endOfDay();
+            if (self::tankAt($end) >= 0) {
+                break;
+            }
+            $cursor = FlourAllocation::monthStartFor($end)->copy();
+            $since = $cursor->copy();
+        }
+
+        return ['litres' => $current, 'since' => $since];
+    }
+
     public static function tankOpening(Carbon $from): array
     {
+        // اندازه‌گیری واقعی، اگر پیش از این لحظه ثبت شده، مبنای برآورد است.
+        if (self::lastReading($from)) {
+            return ['litres' => self::tankAt($from->copy()->subSecond()), 'uses_default_rate' => false];
+        }
+
         $rates = DieselAllocation::query()->orderBy('month_start')->orderBy('id')->get()
             ->mapWithKeys(fn ($q) => [Jalali::format($q->month_start, 'Y/m') => $q->litres_per_bag]);
         $days = DoughEntry::query()->where('created_at', '<', $from)

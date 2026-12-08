@@ -68,7 +68,7 @@ class StaffYield
         }
 
         $rows = ChaneEntry::query()
-            ->with(['user:id,name', 'doughEntry:id,bag_count'])
+            ->with(['user:id,name', 'chaneGir:id,name', 'doughEntry:id,bag_count'])
             // The sole-shaper rule, as a condition on the batch rather
             // than a filter afterwards: a dough with a second chane entry
             // is excluded whoever wrote it.
@@ -79,7 +79,8 @@ class StaffYield
 
         return $rows
             ->filter(fn (ChaneEntry $e) => ($e->doughEntry?->bag_count ?? 0) > 0)
-            ->groupBy('user_id')
+            // چانه‌گیرِ انتخاب‌شده، وگرنه ثبت‌کننده.
+            ->groupBy(fn (ChaneEntry $e) => $e->chane_gir_id ?? $e->user_id)
             ->map(function (Collection $entries) use ($formula, $expected) {
                 $bags = (float) $entries->sum(fn (ChaneEntry $e) => (float) $e->doughEntry->bag_count);
 
@@ -93,7 +94,7 @@ class StaffYield
                 $perBag = round($chane / $bags, 1);
 
                 return [
-                    'user' => $entries->first()->user?->name ?? '—',
+                    'user' => ($entries->first()->chaneGir ?? $entries->first()->user)?->name ?? '—',
                     'bags' => round($bags, 1),
                     'chane' => $chane,
                     'batches' => $entries->count(),

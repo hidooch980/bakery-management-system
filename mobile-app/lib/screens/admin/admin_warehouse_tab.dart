@@ -10,6 +10,7 @@ import '../../widgets/common.dart';
 import '../../widgets/daily_flour_quota.dart';
 import '../../widgets/daily_flour_period_card.dart';
 import '../../widgets/admin_detail_group.dart';
+import '../shared/deliveries_screen.dart';
 import '../shared/purchase_sheet.dart';
 import 'admin_home_screen.dart';
 import 'diesel_section.dart';
@@ -155,6 +156,15 @@ class _AdminWarehouseTabState extends State<AdminWarehouseTab> {
                 ],
               ),
               const SizedBox(height: 16),
+              // «تحویل‌های بار»: آنچه فروشنده یا مدیر دمِ در نوشت، با
+              // تحویل‌گیرنده و اینکه قیمتش زده شده یا نه.
+              AdminDetailGroup(
+                  title: 'تحویل‌های بار',
+                  subtitle: 'آرد، گازوئیل، نمک و خمیرمایه — با وضعیت قیمت',
+                  icon: Icons.local_shipping_outlined,
+                  builder: (_) => DeliveriesHistoryView(
+                      api: widget.api, canComplete: true)),
+              const SizedBox(height: 12),
               AdminDetailGroup(
                   title: 'سوخت و گازوئیل',
                   subtitle: 'موجودی و خرید سوخت',

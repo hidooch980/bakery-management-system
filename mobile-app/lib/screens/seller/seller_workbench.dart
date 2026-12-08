@@ -246,7 +246,7 @@ class _ProductionSectionState extends State<_ProductionSection> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _ChaneSheet(
+      builder: (_) => ChaneSheet(
         api: widget.api,
         dough: dough,
         bakery: widget.bakery,
@@ -518,18 +518,19 @@ class _DoughSheetState extends State<_DoughSheet> {
 
 /// Shaping a batch. Only counts are entered — the weights come back from
 /// the server's formula, so what is recorded can never contradict it.
-class _ChaneSheet extends StatefulWidget {
-  const _ChaneSheet({required this.api, required this.dough, this.bakery});
+class ChaneSheet extends StatefulWidget {
+  const ChaneSheet(
+      {super.key, required this.api, required this.dough, this.bakery});
 
   final BakeryApi api;
   final DoughEntry dough;
   final Bakery? bakery;
 
   @override
-  State<_ChaneSheet> createState() => _ChaneSheetState();
+  State<ChaneSheet> createState() => _ChaneSheetState();
 }
 
-class _ChaneSheetState extends State<_ChaneSheet> {
+class _ChaneSheetState extends State<ChaneSheet> {
   final _formKey = GlobalKey<FormState>();
   final _count = TextEditingController();
   final _nanino = TextEditingController(text: '0');
@@ -543,6 +544,39 @@ class _ChaneSheetState extends State<_ChaneSheet> {
   bool _showMore = false;
 
   bool _saving = false;
+
+  /// چانه‌گیرهای همین نانوایی؛ تا نیامده یا خالی است، انتخابی نشان داده نمی‌شود.
+  List<({int id, String name})> _shapers = const [];
+  String? _shaperHint;
+
+  /// null یعنی خود ثبت‌کننده.
+  int? _shaperId;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadShapers();
+  }
+
+  Future<void> _loadShapers() async {
+    try {
+      final data = await widget.api.chaneShapers();
+      final list = [
+        for (final s in rowList(data['shapers']))
+          if (s['id'] is num)
+            (id: (s['id'] as num).toInt(), name: '${s['name']}')
+      ];
+      if (!mounted) return;
+      setState(() {
+        _shapers = list;
+        _shaperHint = data['hint'] as String?;
+        final d = (data['default_id'] as num?)?.toInt();
+        _shaperId = list.any((s) => s.id == d) ? d : null;
+      });
+    } catch (_) {
+      // بی‌اینترنت یا سرور قدیمی: چانه مثل قبل به اسم ثبت‌کننده می‌رود.
+    }
+  }
 
   @override
   void dispose() {
@@ -580,6 +614,7 @@ class _ChaneSheetState extends State<_ChaneSheet> {
         chaneCount: int.parse(_count.text.trim()),
         naninoChaneCount: nanino,
         sprayFlourKg: spray,
+        chaneGirId: _shaperId,
       );
 
       if (!mounted) return;
@@ -659,6 +694,36 @@ class _ChaneSheetState extends State<_ChaneSheet> {
                         ),
                       ],
                     ),
+                  ],
+
+                  if (_shapers.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    DropdownButtonFormField<int?>(
+                      key: const ValueKey('chane-gir'),
+                      initialValue: _shaperId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'چانه‌گیر',
+                        prefixIcon: Icon(Icons.person_rounded),
+                      ),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                            value: null, child: Text('خودم')),
+                        for (final s in _shapers)
+                          DropdownMenuItem<int?>(
+                              value: s.id, child: Text(s.name)),
+                      ],
+                      onChanged: (v) => setState(() => _shaperId = v),
+                    ),
+                    if (_shaperHint != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        _shaperHint!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ],
 
                   const SizedBox(height: 8),

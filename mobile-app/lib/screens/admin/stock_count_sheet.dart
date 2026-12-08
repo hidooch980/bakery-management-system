@@ -4,6 +4,8 @@ import 'package:uuid/uuid.dart';
 import '../../models/stock_count.dart';
 import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
+import '../../theme/app_theme.dart';
+import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
 
 /// «چند کیسه در انبار هست؟» — از قفسه پرسیده می‌شود، از دفتر جواب
@@ -163,6 +165,11 @@ class _StockCountSheetState extends State<StockCountSheet> {
                   ),
                   const SizedBox(height: 18),
 
+                  if (book.last != null) ...[
+                    StockCountSummary(book: book),
+                    const SizedBox(height: 16),
+                  ],
+
                   // عددی که در برابرش می‌شمارید، پیش از آنکه چیزی تایپ
                   // شود.
                   Card(
@@ -180,14 +187,23 @@ class _StockCountSheetState extends State<StockCountSheet> {
                             style: theme.textTheme.titleLarge
                                 ?.copyWith(fontWeight: FontWeight.w800),
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            book.neverCounted
-                                ? 'تا حالا شمرده نشده'
-                                : 'آخرین شمارش: ${book.lastCountedAt}'
-                                    ' (${book.daysSinceCount} روز پیش)',
-                            style: theme.textTheme.bodySmall,
-                          ),
+                          // تاریخ آخرین شمارش بالاتر، در خلاصه آمده؛ تکرار نمی‌شود.
+                          if (book.last == null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              book.neverCounted
+                                  ? 'تا حالا شمرده نشده'
+                                  : 'آخرین شمارش: ${book.lastCountedAt}'
+                                      ' (${book.daysSinceCount} روز پیش)',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ] else if (book.daysSinceCount != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              '${persianDigits('${book.daysSinceCount}')} روز از آخرین شمارش گذشته',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -251,7 +267,13 @@ class _StockCountSheetState extends State<StockCountSheet> {
                     label: const Text('ثبت شمارش'),
                   ),
 
-                  if (book.counts.isNotEmpty) ...[
+                  if (book.waste != null) ...[
+                    const SizedBox(height: 20),
+                    StockWasteNote(waste: book.waste!),
+                  ],
+
+                  // آخرین شمارش در خلاصهٔ بالا آمده؛ اینجا فقط قبلی‌ها.
+                  if (book.counts.length > (book.last == null ? 0 : 1)) ...[
                     const SizedBox(height: 24),
                     Text(
                       'شمارش‌های قبلی',
@@ -259,7 +281,9 @@ class _StockCountSheetState extends State<StockCountSheet> {
                           ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 8),
-                    for (final count in book.counts.take(10))
+                    for (final count in book.counts
+                        .skip(book.last == null ? 0 : 1)
+                        .take(10))
                       _CountRow(count: count),
                   ],
                 ],
@@ -310,6 +334,110 @@ class _CountRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// «آخرین شمارش، ۵ آذر»: شمارش واقعی، موجودی سیستم و اختلاف به کیسه؛ با
+/// یادداشت اینکه شمارش‌ها چند بار با سیستم فرق داشته‌اند.
+class StockCountSummary extends StatelessWidget {
+  const StockCountSummary({super.key, required this.book});
+
+  final StockCountBook book;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final last = book.last!;
+    final tone = switch (last['tone']) {
+      'bad' => AppColors.danger,
+      'warn' => AppColors.warning,
+      _ => null,
+    };
+    Widget row(String label, String value, {Color? color}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          child: Row(children: [
+            Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
+            Text(value,
+                style: theme.textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w800, color: color)),
+          ]),
+        );
+    return Column(
+      key: const ValueKey('stock-count-summary'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('آخرین شمارش، ${last['date']}',
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        const SizedBox(height: 6),
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Column(children: [
+              row('شمارش واقعی', '${last['counted']}'),
+              const Divider(height: 1),
+              row('موجودی سیستم', '${last['expected']}'),
+              const Divider(height: 1),
+              row('اختلاف', '${last['difference']}', color: tone),
+            ]),
+          ),
+        ),
+        if (book.historyNote != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF6D6),
+              borderRadius: BorderRadius.circular(Corner.control),
+            ),
+            child: Text(book.historyNote!,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: const Color(0xFF7A4B00), height: 1.8)),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// «ضایعات»: ضایعات ثبت‌شدهٔ این ماه؛ اگر هرگز ثبت نشده، یادآوری.
+class StockWasteNote extends StatelessWidget {
+  const StockWasteNote({super.key, required this.waste});
+
+  final Map<String, dynamic> waste;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Column(
+      key: const ValueKey('stock-waste'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('ضایعات', style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+        const SizedBox(height: 6),
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(children: [
+              Expanded(
+                  child: Text('ضایعات ثبت‌شده',
+                      style: theme.textTheme.bodyMedium)),
+              Text('${waste['month_display'] ?? ''}',
+                  style: theme.textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w800)),
+            ]),
+          ),
+        ),
+        if (waste['hint'] != null) ...[
+          const SizedBox(height: 8),
+          Text('${waste['hint']}',
+              style: theme.textTheme.bodySmall?.copyWith(color: muted, height: 1.8)),
+        ],
+      ],
     );
   }
 }

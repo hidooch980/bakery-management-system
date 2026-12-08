@@ -15,6 +15,7 @@ class ChaneEntry extends Model
     protected $fillable = [
         'dough_entry_id',
         'user_id',
+        'chane_gir_id',
         'chane_count',
         'tray_count',
         'tray_counts',
@@ -99,6 +100,12 @@ class ChaneEntry extends Model
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** کسی که چانه را گرفت، اگر جدا از ثبت‌کننده انتخاب شده باشد. */
+    public function chaneGir()
+    {
+        return $this->belongsTo(User::class, 'chane_gir_id');
     }
 
     public function sale()

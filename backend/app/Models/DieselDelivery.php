@@ -21,6 +21,8 @@ class DieselDelivery extends Model
 
     protected $fillable = [
         'user_id',
+        'received_by',
+        'price_pending',
         'received_on',
         'litres',
         'amount',
@@ -34,12 +36,31 @@ class DieselDelivery extends Model
             'received_on' => 'date',
             'litres' => 'decimal:2',
             'amount' => 'decimal:2',
+            'price_pending' => 'boolean',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // تحویلی که فروشنده نوشته بود، با هر ویرایش مدیر (پنل یا اپ)
+        // بررسی‌شده حساب می‌شود.
+        static::updating(function (self $delivery) {
+            if ($delivery->price_pending && ! $delivery->isDirty('price_pending')
+                && auth()->user()?->can('manage-purchases')) {
+                $delivery->price_pending = false;
+            }
+        });
     }
 
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** کسی که تانکر را تحویل گرفت؛ خالی برای تحویل‌های قدیمی. */
+    public function receiver()
+    {
+        return $this->belongsTo(User::class, 'received_by');
     }
 
     /** Null when the delivery came off quota and carried no invoice. */

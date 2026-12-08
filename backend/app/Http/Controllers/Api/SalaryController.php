@@ -15,6 +15,7 @@ use App\Support\AppCalendar;
 use App\Support\Jalali;
 use App\Support\Money;
 use App\Support\SameBakery;
+use App\Support\SellerDebtFromSalary;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,6 +52,7 @@ class SalaryController extends Controller
             'note' => ['nullable', 'string', 'max:500'],
             'recover_advances' => ['sometimes', 'boolean'],
             'recover_bread' => ['sometimes', 'boolean'],
+            'recover_seller_debt' => ['sometimes', 'boolean'],
         ]);
 
         $this->validateGross($data);
@@ -92,6 +94,9 @@ class SalaryController extends Controller
             'note' => $data['note'] ?? null,
             'recover_advances' => $data['recover_advances'] ?? true,
             'recover_bread' => $data['recover_bread'] ?? true,
+            // فقط برای فروشنده و فقط وقتی صریحاً روشن شده باشد.
+            'recover_seller_debt' => ($data['recover_seller_debt'] ?? false)
+                && SellerDebtFromSalary::isSeller(User::find($data['user_id'])),
         ]));
 
         return $this->success($this->payload($payment), 'حقوق ثبت شد.', 201);
@@ -108,8 +113,13 @@ class SalaryController extends Controller
             'note' => ['sometimes', 'nullable', 'string', 'max:500'],
             'recover_advances' => ['sometimes', 'boolean'],
             'recover_bread' => ['sometimes', 'boolean'],
+            'recover_seller_debt' => ['sometimes', 'boolean'],
             'edit_reason' => ['sometimes', 'nullable', 'string', 'max:300'],
         ]);
+
+        if (($data['recover_seller_debt'] ?? false) && ! SellerDebtFromSalary::isSeller($salary->user)) {
+            $data['recover_seller_debt'] = false;
+        }
 
         // «اصلاح: …» دلیل اصلاح است، نه یادداشت فیش (نسخه‌های قبلی اپ آن را
         // در note می‌فرستادند). دلیل در تاریخچه می‌نشیند و یادداشت فیش می‌ماند.
@@ -329,6 +339,8 @@ class SalaryController extends Controller
             ->map(function (User $u) use ($fallback, $adjustments, $requests) {
                 $outstanding = StaffAdvance::outstandingFor($u->id);
                 $breadOwed = Sale::staffBreadOutstandingFor($u->id);
+                $isSeller = SellerDebtFromSalary::isSeller($u);
+                $sellerDebt = $isSeller ? SellerDebtFromSalary::outstandingFor($u) : 0.0;
 
                 return [
                     'id' => $u->id,
@@ -342,6 +354,10 @@ class SalaryController extends Controller
                     // never saw before pressing the button.
                     'bread_outstanding' => Money::convert($breadOwed),
                     'bread_outstanding_formatted' => Money::format($breadOwed),
+                    // «تسویهٔ بدهی فروشنده از این حقوق»: فقط فروشنده، و کلید پیش‌فرض خاموش است.
+                    'is_seller' => $isSeller,
+                    'seller_debt_outstanding' => Money::convert($sellerDebt),
+                    'seller_debt_outstanding_formatted' => Money::format($sellerDebt),
                     // Where this person's money has come from before, so the
                     // sheet opens on an answer instead of a question. A wage
                     // paid from no account records the cost and moves
@@ -431,6 +447,9 @@ class SalaryController extends Controller
             'bread_deduction_formatted' => Money::format($payment->bread_deduction),
             'recover_advances' => $payment->recover_advances,
             'recover_bread' => $payment->recover_bread,
+            'recover_seller_debt' => (bool) $payment->recover_seller_debt,
+            'seller_debt_deduction' => Money::convert($payment->seller_debt_deduction ?? 0),
+            'seller_debt_deduction_formatted' => Money::format($payment->seller_debt_deduction ?? 0),
             'net_amount' => Money::convert($payment->net_amount),
             'net_amount_formatted' => Money::format($payment->net_amount),
             'bank_account_id' => $payment->bank_account_id,

@@ -8,9 +8,11 @@ use App\Models\BankAccount;
 use App\Models\InventoryItem;
 use App\Models\Purchase;
 use App\Models\Supplier;
+use App\Models\User;
 use App\Support\AppCalendar;
 use App\Support\Jalali;
 use App\Support\Money;
+use App\Support\SellerDelivery;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -113,6 +115,18 @@ class PurchaseController extends Controller
                     'title' => $a->title,
                     'is_default' => $a->is_default,
                 ]),
+            // «تحویل‌گیرنده»: کسانی که دمِ در بار می‌گیرند (مدیر و فروشنده).
+            // فقط کارکنان همین نانوایی؛ نام کارکنان نانوایی دیگر نباید بیاید.
+            'receivers' => User::query()
+                ->ofCurrentBakery()
+                ->where('is_active', true)
+                ->whereHas('roles', fn ($q) => $q->whereIn('name', ['admin', 'seller']))
+                ->orderBy('name')
+                ->get(['id', 'name'])
+                ->map(fn (User $u) => [
+                    'id' => $u->id,
+                    'name' => SellerDelivery::shortName($u->name),
+                ])->values(),
             'currency_label' => Money::label(),
         ]);
     }
@@ -153,6 +167,9 @@ class PurchaseController extends Controller
             // reason. The first attempt is refused with the twin named,
             // and this is how the second attempt says it was read.
             'force' => ['nullable', 'boolean'],
+            // «تحویل‌گیرنده»: کسی که بار را دمِ در تحویل گرفت؛ خالی یعنی
+            // همان کسی که ثبت می‌کند.
+            'received_by' => ['nullable', 'integer', 'exists:users,id'],
 
             'items' => ['required', 'array', 'min:1'],
             // A stocked good, or nothing at all for a line that is money
@@ -164,6 +181,11 @@ class PurchaseController extends Controller
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.amount' => ['nullable', 'numeric', 'min:0'],
         ]);
+
+        if (! empty($data['received_by'])
+            && ! User::query()->ofCurrentBakery()->whereKey($data['received_by'])->exists()) {
+            return $this->error('تحویل‌گیرنده از کارکنان این نانوایی نیست.', 422);
+        }
 
         $invalid = $this->firstEmptyLine($data['items']);
 
@@ -178,6 +200,7 @@ class PurchaseController extends Controller
             $purchase = Purchase::create([
                 'supplier_id' => $supplierId,
                 'user_id' => $request->user()->id,
+                'received_by' => $data['received_by'] ?? null,
                 'invoice_no' => $data['invoice_no'] ?? null,
                 'purchased_on' => Jalali::parseFlexible($data['purchased_on'] ?? null) ?? now(),
                 // Typed in whatever unit the shop is set to, stored in
@@ -405,6 +428,8 @@ class PurchaseController extends Controller
             'outstanding_formatted' => $purchase->outstanding_formatted,
             'is_settled' => $purchase->is_settled,
             'note' => $purchase->note,
+            'received_by' => $purchase->received_by,
+            'price_pending' => (bool) $purchase->price_pending,
             'user' => $purchase->relationLoaded('user') ? $purchase->user?->only(['id', 'name']) : null,
             'items' => $purchase->items->map(fn ($line) => [
                 'id' => $line->id,
