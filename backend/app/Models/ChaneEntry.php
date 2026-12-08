@@ -3,13 +3,14 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToBakery;
+use App\Models\Concerns\RecordsAudit;
 use App\Support\StockLedger;
 use App\Support\StockReversal;
 use Illuminate\Database\Eloquent\Model;
 
 class ChaneEntry extends Model
 {
-    use BelongsToBakery;
+    use BelongsToBakery, RecordsAudit;
 
     protected $fillable = [
         'dough_entry_id',
@@ -125,5 +126,10 @@ class ChaneEntry extends Model
     public function getWeightKgAttribute(): float
     {
         return round((float) $this->normal_weight_kg, 3);
+    }
+
+    public function auditSubject(): ?string
+    {
+        return 'چانه '.($this->chane_count ?? '').' — '.($this->user?->name ?? '');
     }
 }

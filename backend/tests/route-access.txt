@@ -12,6 +12,7 @@ DELETE api/v1/holidays/{holiday}                            admin
 DELETE api/v1/incomes/{income}                              admin
 DELETE api/v1/penalty-requests/{penaltyRequest}             admin, seller
 DELETE api/v1/purchases/{purchase}                          admin
+DELETE api/v1/records/{type}/{id}                           admin
 DELETE api/v1/salaries/{salary}                             admin
 DELETE api/v1/salary-requests/{salaryRequest}               (any signed-in)
 DELETE api/v1/shares/{share}                                admin
@@ -26,6 +27,7 @@ GET api/v1/app/latest                                       (public)
 GET api/v1/attendance/my-history                            admin, chane_gir, dough_maker, seller, shater
 GET api/v1/attendance/roster                                admin, chane_gir, dough_maker, seller, shater
 GET api/v1/attendance/today                                 admin, chane_gir, dough_maker, seller, shater
+GET api/v1/audit-logs                                       admin
 GET api/v1/backups                                          admin
 GET api/v1/bakeries/mine                                    (any signed-in)
 GET api/v1/bakery                                           (any signed-in)
@@ -81,6 +83,9 @@ GET api/v1/purchases                                        admin
 GET api/v1/purchases/mine                                   admin, seller
 GET api/v1/purchases/options                                admin, seller
 GET api/v1/purchases/{purchase}                             admin
+GET api/v1/records                                          admin
+GET api/v1/records/{type}                                   admin
+GET api/v1/records/{type}/{id}                              admin
 GET api/v1/reports/attendance                               admin, seller
 GET api/v1/reports/attendance-summary                       admin, seller
 GET api/v1/reports/balance-sheet                            admin
@@ -214,6 +219,7 @@ POST api/v1/logout                                          (any signed-in)
 POST api/v1/my-collections/{customer}/collect               admin, seller
 POST api/v1/penalty-requests                                admin, seller
 POST api/v1/purchases                                       admin, seller
+POST api/v1/records/{type}/{id}/delete                      admin
 POST api/v1/reset-password                                  (public)
 POST api/v1/salaries                                        admin
 POST api/v1/salary-requests                                 (any signed-in)
@@ -241,6 +247,7 @@ PUT api/v1/flour-allocations/{allocation}                   admin, seller
 PUT api/v1/holidays/{holiday}                               admin
 PUT api/v1/incomes/{income}                                 admin
 PUT api/v1/purchases/{purchase}                             admin
+PUT api/v1/records/{type}/{id}                              admin
 PUT api/v1/salaries/{salary}                                admin
 PUT api/v1/shares/{share}                                   admin
 PUT api/v1/suppliers/{supplier}                             admin

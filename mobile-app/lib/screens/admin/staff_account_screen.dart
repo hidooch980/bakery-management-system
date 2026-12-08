@@ -538,7 +538,8 @@ class _EntryEditDialogState extends State<_EntryEditDialog> {
                   data['recover_advances'] = _advance;
                   data['recover_bread'] = _bread;
                 }
-                data['note'] = 'اصلاح: ${_note.text.trim()}';
+                // دلیل فقط در تاریخچه می‌نشیند؛ یادداشت خود رکورد دست نمی‌خورد.
+                data['edit_reason'] = _note.text.trim();
                 Navigator.pop(context, data);
               },
               child: const Text('تأیید اصلاح')),

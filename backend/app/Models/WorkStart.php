@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToBakery;
+use App\Models\Concerns\RecordsAudit;
 use App\Support\AppCalendar;
 use App\Support\CurrentBakery;
 use App\Support\Jalali;
@@ -22,7 +23,7 @@ use Illuminate\Support\Carbon;
  */
 class WorkStart extends Model
 {
-    use BelongsToBakery;
+    use BelongsToBakery, RecordsAudit;
 
     public const CHANE = 'chane';
 
@@ -218,6 +219,41 @@ class WorkStart extends Model
         ]);
     }
 
+    /**
+     * ساعت شروعِ ثبت‌شده را اصلاح می‌کند و تأخیر را از نو می‌سنجد.
+     *
+     * همان قاعدهٔ ثبت: مهلت همان روز، روز تعطیل بی‌تأخیر، و جریمه فقط
+     * یک بار در روز. کسر حقوق را `saved` با LateDeduction هم‌حساب می‌کند.
+     */
+    public function retime(Carbon $at): void
+    {
+        $at = $at->copy()->timezone(config('app.timezone'));
+        $date = $this->date->toDateString();
+        $deadline = $this->deadline ? substr((string) $this->deadline, 0, 5) : self::deadlineFor($this->type);
+        [$hour, $minute] = array_map('intval', explode(':', $deadline));
+        $cutoff = $at->copy()->setTime($hour, $minute, 0);
+
+        $closed = Holiday::whereDate('date', $date)->exists();
+        $late = ! $closed && $at->greaterThan($cutoff);
+
+        $sequence = 0;
+        $penalty = 0.0;
+
+        if ($late) {
+            $sequence = self::lateSequenceFor($at, $date);
+            $otherLate = static::whereDate('date', $date)->where('is_late', true)->whereKeyNot($this->id)->exists();
+            $penalty = $otherLate ? 0.0 : LatePenalty::amountFor($sequence);
+        }
+
+        $this->update([
+            'started_at' => $at,
+            'is_late' => $late,
+            'late_minutes' => $late ? $cutoff->diffInMinutes($at) : 0,
+            'late_sequence' => $sequence,
+            'penalty_amount' => $penalty,
+        ]);
+    }
+
     /** Whether this date was already recorded as late by another activity. */
     private static function alreadyCountedLate(string $date): bool
     {
@@ -357,5 +393,10 @@ class WorkStart extends Model
             'tariff' => LatePenalty::tariff(),
             'month_summary' => self::monthSummary($now),
         ];
+    }
+
+    public function auditSubject(): ?string
+    {
+        return 'شروع '.($this->type_label ?? '');
     }
 }

@@ -3,11 +3,12 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToBakery;
+use App\Models\Concerns\RecordsAudit;
 use Illuminate\Database\Eloquent\Model;
 
 class InventoryMovement extends Model
 {
-    use BelongsToBakery;
+    use BelongsToBakery, RecordsAudit;
 
     /**
      * Any row written here makes every remembered balance out of date.
@@ -127,5 +128,20 @@ class InventoryMovement extends Model
     public function reverses()
     {
         return $this->belongsTo(self::class, 'reverses_movement_id');
+    }
+
+    /** فقط حرکت دستی انبار ثبت می‌شود؛ بقیه از رکورد اصلی‌شان ردگیری دارند. */
+    protected function shouldAudit(): bool
+    {
+        return $this->source_type === null
+            && in_array($this->reason, self::HAND_WRITTEN, true);
+    }
+
+    /** دلیل‌هایی که کاربر با دست می‌نویسد (ورودی، ضایعات، اصلاح). */
+    public const HAND_WRITTEN = ['manual', 'waste', 'correction'];
+
+    public function auditSubject(): ?string
+    {
+        return 'حرکت انبار '.($this->item?->name ?? '');
     }
 }

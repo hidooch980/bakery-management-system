@@ -3,6 +3,8 @@
 namespace App\Models\Concerns;
 
 use App\Models\AuditLog;
+use App\Models\User;
+use App\Support\AuditReason;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Schema;
 
@@ -24,13 +26,15 @@ trait RecordsAudit
 
     private static ?bool $auditTableExists = null;
 
+    private static ?bool $auditReasonColumnExists = null;
+
     protected static function bootRecordsAudit(): void
     {
-        static::created(fn (Model $m) => $m->writeAuditLog(
+        static::created(fn (Model $m) => $m->auditsCreation() ? $m->writeAuditLog(
             AuditLog::CREATED,
             null,
             $m->auditableAttributes($m->getAttributes()),
-        ));
+        ) : null);
 
         // `updated` rather than `updating`, so a save that fails leaves no
         // log claiming it happened. getOriginal() still holds the old row
@@ -73,6 +77,24 @@ trait RecordsAudit
         return $this->title ?? $this->name ?? null;
     }
 
+    /**
+     * آیا این ردیف خاص ارزش ثبت دارد؟
+     *
+     * برای مدل‌هایی که بیشتر ردیف‌هایشان خودکار و مشتق‌اند (گردش بانکی،
+     * حرکت انبار) فقط ردیف‌های دستی ثبت می‌شوند؛ بقیه از رکورد اصلی‌شان
+     * ردگیری می‌شوند.
+     */
+    protected function shouldAudit(): bool
+    {
+        return true;
+    }
+
+    /** آیا ساختن این مدل هم ثبت شود؟ */
+    protected function auditsCreation(): bool
+    {
+        return true;
+    }
+
     /** Columns this model would rather not have written down, if any. */
     protected function auditExcept(): array
     {
@@ -88,7 +110,7 @@ trait RecordsAudit
 
     private function writeAuditLog(string $event, ?array $before, ?array $after): void
     {
-        if (! self::auditTableExists()) {
+        if (! self::auditTableExists() || ! $this->shouldAudit()) {
             return;
         }
 
@@ -99,7 +121,11 @@ trait RecordsAudit
             'auditable_type' => $this::class,
             'auditable_id' => $this->getKey(),
             'subject' => $this->auditSubject(),
-            'user_id' => $user?->id,
+            // کاربری که خودش را پاک می‌کند دیگر ردیفی ندارد که به آن اشاره
+            // شود؛ نامش در user_name می‌ماند.
+            'user_id' => $event === AuditLog::DELETED && $this instanceof User && $user?->id === $this->getKey()
+                ? null
+                : $user?->id,
             // Copied, not just referenced. A user can be renamed or
             // removed, and the trail has to keep saying what it said on
             // the day — that is the difference between a record and a join.
@@ -107,7 +133,7 @@ trait RecordsAudit
             'before' => $before,
             'after' => $after,
             'ip' => request()?->ip(),
-        ]);
+        ] + (self::auditReasonColumnExists() ? ['reason' => AuditReason::current()] : []));
     }
 
     /**
@@ -125,5 +151,11 @@ trait RecordsAudit
     private static function auditTableExists(): bool
     {
         return self::$auditTableExists ??= Schema::hasTable('audit_logs');
+    }
+
+    /** ستون دلیل با مهاجرت تازه می‌آید؛ تا اجرا نشده، ثبت نباید بشکند. */
+    private static function auditReasonColumnExists(): bool
+    {
+        return self::$auditReasonColumnExists ??= Schema::hasColumn('audit_logs', 'reason');
     }
 }

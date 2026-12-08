@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToBakery;
+use App\Models\Concerns\RecordsAudit;
 use App\Support\DoughFormula;
 use App\Support\StockLedger;
 use App\Support\StockReversal;
@@ -10,7 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class DoughEntry extends Model
 {
-    use BelongsToBakery;
+    use BelongsToBakery, RecordsAudit;
 
     protected $fillable = [
         'user_id',
@@ -125,5 +126,10 @@ class DoughEntry extends Model
     public function scopePending($query)
     {
         return $query->where('status', 'pending');
+    }
+
+    public function auditSubject(): ?string
+    {
+        return 'خمیر '.((float) $this->bag_count).' کیسه — '.($this->user?->name ?? '');
     }
 }
