@@ -52,6 +52,7 @@ use App\Http\Controllers\Api\TodayController;
 use App\Http\Controllers\Api\UserManagementController;
 use App\Http\Controllers\Api\WorkStartController;
 use App\Http\Controllers\BaleWebhookController;
+use App\Http\Controllers\ReportExportController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -404,6 +405,15 @@ Route::prefix('v1')->group(function () {
             Route::get('/flour/balance', [FlourStockController::class, 'balance']);
             Route::get('/flour/movements', [FlourStockController::class, 'index']);
             Route::post('/flour/movements', [FlourStockController::class, 'store']);
+        });
+
+        // گزارش‌های تازه با دورهٔ مشترک: فهرست، سند و خروجی اکسل/PDF.
+        // دست‌کم یکی از دو مجوز گزارش لازم است. مجوز هر گزارش را خود
+        // کنترلر هم می‌سنجد، چون گزارش‌های مالی و تولیدی مجوز جدا دارند.
+        Route::middleware('permission:view-financial-reports|view-all-reports')->group(function () {
+            Route::get('/reports/v2', [ReportExportController::class, 'menu']);
+            Route::get('/reports/v2/{key}', [ReportExportController::class, 'show']);
+            Route::get('/reports/v2/{key}/export/{format}', [ReportExportController::class, 'export']);
         });
 
         Route::middleware('permission:view-attendance-reports')->group(function () {

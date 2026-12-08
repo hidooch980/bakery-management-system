@@ -93,6 +93,15 @@ class ManageBale extends Page implements HasForms
                             ->label('ارسال شبانه‌ی پشتیبان به بله فعال باشد')
                             ->helperText('تا وقتی ارسال آزمایشی موفق نشده، روشن نکنید.'),
                     ]),
+
+                Forms\Components\Section::make('گزارش‌های شبانه، هفتگی و ماهانه')
+                    ->description('شبانه ساعت ۲۳:۰۰، هفتگی جمعه ساعت ۲۲:۰۰ و ماهانه شبِ آخر ماه (به وقت تهران)، از داخل برنامه. برای نانوایی‌ای که آن روز هیچ ثبتی ندارد چیزی فرستاده نمی‌شود.')
+                    ->icon('heroicon-o-chart-bar')
+                    ->schema([
+                        Forms\Components\Toggle::make('scheduled_reports_enabled')
+                            ->label('ارسال خودکار گزارش‌ها از داخل برنامه')
+                            ->helperText('خاموش است. پیش از روشن کردن، اسکریپت قدیمیِ گزارش روی سرور باید خاموش شود؛ وگرنه هر گزارش دو بار می‌رسد.'),
+                    ]),
             ])
             ->statePath('data');
     }

@@ -203,7 +203,7 @@ class ReportsAgreeWithTheRecordsTest extends TestCase
         $this->assertEqualsWithDelta(Money::convert(50_000), end($data['datasets'][1]['data']), 0.01);
     }
 
-    public function test_the_nightly_bale_report_prints_rial_and_both_flours(): void
+    public function test_گزارش_شبانه_بله_ریال_و_هر_دو_آرد_را_با_رقم_فارسی_می‌نویسد(): void
     {
         $this->sale(700_000, 70);
         $dough = ProductionRecorder::dough(10, $this->admin->id);
@@ -211,16 +211,17 @@ class ReportsAgreeWithTheRecordsTest extends TestCase
 
         $text = BaleReport::nightly(now());
 
-        // 700,000 toman is 7,000,000 rial; the old script printed «700,000 ریال».
-        $this->assertStringContainsString(Money::format(700_000), $text);
-        $this->assertStringContainsString('7،000،000 ریال', $text);
-        $this->assertStringContainsString('آرد خمیرگیری: 10', $text);
-        $this->assertStringContainsString('آرد پاششی: 0.5', $text);
+        // ۷۰۰٬۰۰۰ تومان یعنی ۷٬۰۰۰٬۰۰۰ ریال؛ اسکریپت قدیمی «700,000 ریال» می‌نوشت.
+        $this->assertStringContainsString('۷،۰۰۰،۰۰۰ ریال', $text);
+        $this->assertStringContainsString('آرد خمیرگیری: ۱۰', $text);
+        $this->assertStringContainsString('پاششی: ۰٫۵', $text);
+        $this->assertDoesNotMatchRegularExpression('/[0-9]/', $text);
     }
 
-    public function test_the_bale_command_sends_nothing_when_printing_and_waits_for_the_month_end(): void
+    public function test_فرمان_بله_هنگام_چاپ_چیزی_نمی‌فرستد_و_ماهانه_منتظر_آخر_ماه_می‌ماند(): void
     {
         ManagerAlert::fake();
+        $this->sale(100_000, 10);
 
         $this->artisan('reports:bale', ['kind' => 'nightly', '--print' => true])->assertSuccessful();
         $this->assertSame([], ManagerAlert::sent());

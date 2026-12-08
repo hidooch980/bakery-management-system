@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Http\Controllers\ReportExportController;
 use App\Http\Middleware\PicksTheBakeryInThePanel;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -18,6 +19,7 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 class AdminPanelProvider extends PanelProvider
@@ -109,6 +111,11 @@ class AdminPanelProvider extends PanelProvider
                 DisableBladeIconComponents::class,
                 DispatchServingFilamentEvent::class,
             ])
+            // خروجی اکسل و PDF گزارش‌ها، پشت همان ورود پنل.
+            ->authenticatedRoutes(function () {
+                Route::get('reports-export/{key}/{format}', [ReportExportController::class, 'export'])
+                    ->name('reports.export');
+            })
             ->authMiddleware([
                 Authenticate::class,
                 // After Authenticate, because it reads the signed-in
