@@ -2,6 +2,8 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Pages\Auth\Login;
+use App\Filament\Pages\Auth\RequestPasswordResetBySms;
 use App\Http\Controllers\ReportExportController;
 use App\Http\Middleware\PicksTheBakeryInThePanel;
 use Filament\Http\Middleware\Authenticate;
@@ -30,7 +32,9 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
-            ->login()
+            // ایمیل یا شماره؛ و «فراموشی رمز» با پیامک، همان مسیر اپ.
+            ->login(Login::class)
+            ->passwordReset(RequestPasswordResetBySms::class)
             // Short, because it sits in the sidebar beside every page and
             // a full sentence there is a sentence read a hundred times a day.
             ->brandName('نانوایی')
