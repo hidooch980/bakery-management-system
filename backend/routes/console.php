@@ -89,3 +89,24 @@ Schedule::command('bank:card-reader-check')
     ->dailyAt('11:00')
     ->timezone('Asia/Tehran')
     ->withoutOverlapping();
+
+/*
+ * گزارش‌های بله از داخل برنامه (شبانه ۲۳:۰۰، هفتگی جمعه ۲۲:۰۰، ماهانه شبِ
+ * آخر ماه). با --scheduled هر نانوایی فقط وقتی پیام می‌گیرد که کلید
+ * «ارسال خودکار گزارش‌ها» در تنظیمات بله روشن باشد؛ این کلید خاموش است تا
+ * مالک کران قدیمی سرور را کنار بگذارد و گزارش دو بار نرسد.
+ */
+Schedule::command('reports:bale nightly --scheduled')
+    ->dailyAt('23:00')
+    ->timezone('Asia/Tehran')
+    ->withoutOverlapping();
+
+Schedule::command('reports:bale weekly --scheduled')
+    ->weeklyOn(5, '22:00')
+    ->timezone('Asia/Tehran')
+    ->withoutOverlapping();
+
+Schedule::command('reports:bale monthly --scheduled')
+    ->dailyAt('23:30')
+    ->timezone('Asia/Tehran')
+    ->withoutOverlapping();

@@ -248,8 +248,7 @@ class ApiClient {
   /// slow link is the difference the shop actually feels.
   final Map<String, Future<Map<String, dynamic>>> _inFlight = {};
 
-  Future<Map<String, dynamic>> get(String path,
-      {Map<String, dynamic>? query}) {
+  Future<Map<String, dynamic>> get(String path, {Map<String, dynamic>? query}) {
     final key = '$path?${_stableQuery(query)}';
     final running = _inFlight[key];
 
@@ -261,6 +260,23 @@ class ApiClient {
     // Cleared however it ends, so a failure is retried rather than the
     // error being handed to every later caller for the life of the app.
     return request.whenComplete(() => _inFlight.remove(key));
+  }
+
+  /// فایل خام، مثل خروجی اکسل یا PDF یک گزارش.
+  Future<List<int>> getBytes(String path, {Map<String, dynamic>? query}) async {
+    final response = await _send(() => _dio.get<List<int>>(
+          path,
+          queryParameters: query,
+          options: Options(responseType: ResponseType.bytes),
+        ));
+    final data = response.data;
+
+    if ((response.statusCode ?? 0) >= 400 || data is! List<int>) {
+      throw ApiException('دریافت فایل ممکن نشد.',
+          statusCode: response.statusCode);
+    }
+
+    return data;
   }
 
   Future<Map<String, dynamic>> _unwrap0(
@@ -296,7 +312,8 @@ class ApiClient {
         )));
   }
 
-  Future<Map<String, dynamic>> put(String path, [Map<String, dynamic>? body]) async {
+  Future<Map<String, dynamic>> put(String path,
+      [Map<String, dynamic>? body]) async {
     return _unwrap(await _send(() => _dio.put(path, data: body)));
   }
 
@@ -559,7 +576,8 @@ class ApiClient {
     return (sent: sent, failed: failed, remaining: await _queue.count());
   }
 
-  Future<Response<dynamic>> _send(Future<Response<dynamic>> Function() call) async {
+  Future<Response<dynamic>> _send(
+      Future<Response<dynamic>> Function() call) async {
     try {
       return await call();
     } on DioException catch (e) {

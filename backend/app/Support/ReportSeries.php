@@ -34,7 +34,7 @@ class ReportSeries
         $bread = Ledger::dailySums(Sale::query(), 'created_at', 'amount', $from, $to);
         $flourSold = Ledger::dailySums(FlourSale::query(), 'sold_on', 'amount', $from, $to);
         $other = Ledger::dailySums(Income::query(), 'received_on', 'amount', $from, $to);
-        $spent = Ledger::dailySums(Expense::query(), 'spent_on', 'amount', $from, $to);
+        $spent = Ledger::dailySums(Expense::query()->where('category', '!=', Expense::OWNER_DRAWING), 'spent_on', 'amount', $from, $to);
         $wages = Ledger::dailySums(SalaryPayment::paid(), 'paid_on', 'net_amount', $from, $to);
         // Purchase invoices are spending as well; Ledger::totalExpenses and
         // the day-by-day trend counted them and this series did not, so a
