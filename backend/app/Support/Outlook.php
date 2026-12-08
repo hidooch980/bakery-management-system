@@ -79,7 +79,7 @@ class Outlook
      *
      * @return array{perDay: float, activeDays: int}|null
      */
-    private static function flourBurnPerDay(): ?array
+    public static function flourBurnPerDay(): ?array
     {
         $to = now()->endOfDay();
         $from = now()->subDays(self::WINDOW_DAYS - 1)->startOfDay();
