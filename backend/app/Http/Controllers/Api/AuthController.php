@@ -3,12 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\PasswordResetCode;
 use App\Models\User;
 use App\Rules\NotAGuessablePassword;
 use App\Support\Handsets;
 use App\Support\Jalali;
-use App\Support\Sms;
+use App\Support\LoginName;
+use App\Support\PasswordResetBySms;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -40,9 +40,8 @@ class AuthController extends Controller
             'device_name' => ['sometimes', 'nullable', 'string', 'max:60'],
         ]);
 
-        $user = User::where('email', $data['login'])
-            ->orWhere('phone', $data['login'])
-            ->first();
+        // ارقام فارسی، فاصله و ۹۸+ مثل بازیابی رمز یکسان می‌شوند.
+        $user = LoginName::findUser($data['login']);
 
         if (! $user || ! Hash::check($data['password'], $user->password)) {
             throw ValidationException::withMessages([
@@ -126,55 +125,12 @@ class AuthController extends Controller
             'phone' => ['required', 'string', 'max:20'],
         ]);
 
-        $phone = Sms::normalise($data['phone']);
+        PasswordResetBySms::request($data['phone'], $request->ip());
 
-        $answer = $this->success(
+        return $this->success(
             null,
             'اگر این شماره در سامانه باشد، کد تأیید برایش پیامک شد.',
         );
-
-        if ($phone === null) {
-            return $answer;
-        }
-
-        // Counted on the phone number rather than the caller's address:
-        // every message costs the shop money and rings somebody's phone,
-        // and changing address is easier than changing which number you
-        // are pestering.
-        $recent = PasswordResetCode::where('phone', $phone)
-            ->where('created_at', '>=', now()->subHour())
-            ->count();
-
-        if ($recent >= (int) config('sms.code.per_hour', 3)) {
-            return $answer;
-        }
-
-        $user = User::where('phone', $phone)->where('is_active', true)->first();
-
-        if ($user === null) {
-            return $answer;
-        }
-
-        // Any code still outstanding is spent. Two live codes for one phone
-        // doubles the guessing surface for no benefit — somebody who asked
-        // twice is reading the newest message.
-        PasswordResetCode::where('phone', $phone)->usable()
-            ->update(['used_at' => now()]);
-
-        $code = PasswordResetCode::freshCode();
-
-        PasswordResetCode::create([
-            'phone' => $phone,
-            'user_id' => $user->id,
-            'code_hash' => Hash::make($code),
-            'expires_at' => now()->addMinutes((int) config('sms.code.minutes', 5)),
-            'requested_ip' => $request->ip(),
-        ]);
-
-        Sms::send($phone, 'کد بازیابی رمز خبازی ملازهی: '.$code
-            .' — تا '.(int) config('sms.code.minutes', 5).' دقیقه معتبر است.', $code);
-
-        return $answer;
     }
 
     /**
@@ -192,42 +148,9 @@ class AuthController extends Controller
             'password' => ['required', 'string', 'min:8', 'confirmed', new NotAGuessablePassword],
         ]);
 
-        $phone = Sms::normalise($data['phone']);
-        $wrong = $this->error('کد وارد شده نادرست یا منقضی است.', 422);
-
-        if ($phone === null) {
-            return $wrong;
+        if (! PasswordResetBySms::reset($data['phone'], $data['code'], $data['password'])) {
+            return $this->error('کد وارد شده نادرست یا منقضی است.', 422);
         }
-
-        $reset = PasswordResetCode::where('phone', $phone)
-            ->usable()
-            ->latest('id')
-            ->first();
-
-        if ($reset === null) {
-            return $wrong;
-        }
-
-        if (! $reset->matches(Sms::latinDigits($data['code']))) {
-            $reset->increment('attempts');
-
-            return $wrong;
-        }
-
-        $user = $reset->user;
-
-        if ($user === null || ! $user->is_active) {
-            return $wrong;
-        }
-
-        $user->update(['password' => $data['password']]);
-
-        // Every device signed out. If somebody else knew the old password,
-        // this is the moment they stop being able to use it — and the person
-        // resetting is about to sign in anyway.
-        $user->tokens()->delete();
-
-        $reset->update(['used_at' => now()]);
 
         return $this->success(null, 'رمز عبور تغییر کرد. حالا وارد شوید.');
     }

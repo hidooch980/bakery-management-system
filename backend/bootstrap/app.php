@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Exceptions\UnauthorizedException;
@@ -71,6 +72,22 @@ return Application::configure(basePath: dirname(__DIR__))
                     'message' => $first ?: 'اطلاعات ارسالی نامعتبر است.',
                     'errors' => $e->errors(),
                 ], 422);
+            }
+        });
+
+        // «Too Many Attempts.» به انگلیسی بود و اپ همان را نشان می‌داد.
+        // سقف عوض نشده؛ فقط گفته می‌شود چقدر باید صبر کرد.
+        $exceptions->render(function (ThrottleRequestsException $e, Request $request) {
+            if ($request->is('api/*')) {
+                $headers = $e->getHeaders();
+                $seconds = max(1, (int) ($headers['Retry-After'] ?? 60));
+                $fa = strtr((string) $seconds, ['0' => '۰', '1' => '۱', '2' => '۲', '3' => '۳', '4' => '۴', '5' => '۵', '6' => '۶', '7' => '۷', '8' => '۸', '9' => '۹']);
+
+                return response()->json([
+                    'success' => false,
+                    'message' => "تعداد تلاش‌ها زیاد شد. لطفاً {$fa} ثانیهٔ دیگر دوباره امتحان کنید.",
+                    'errors' => null,
+                ], 429, $headers);
             }
         });
 
