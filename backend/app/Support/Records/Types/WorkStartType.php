@@ -7,8 +7,8 @@ use App\Support\AppCalendar;
 use App\Support\Money;
 use App\Support\Records\Field;
 use App\Support\Records\RecordType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Http\Request;
 
 /** شروع کار. ساعت تازه، تأخیر و جریمهٔ خودکار را از نو می‌سنجد. */
 class WorkStartType extends RecordType
@@ -38,7 +38,7 @@ class WorkStartType extends RecordType
         return WorkStart::class;
     }
 
-    public function query(): \Illuminate\Database\Eloquent\Builder
+    public function query(): Builder
     {
         return WorkStart::query()->with('user:id,name');
     }

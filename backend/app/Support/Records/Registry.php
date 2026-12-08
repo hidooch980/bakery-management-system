@@ -2,7 +2,8 @@
 
 namespace App\Support\Records;
 
-use App\Support\Records\Types;
+use App\Models\ConsignmentFlourReturn;
+use App\Models\PurchaseItem;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 
 /** فهرست بخش‌هایی که مدیر از اپ ویرایش می‌کند، به ترتیب نمایش در هاب. */
@@ -84,8 +85,8 @@ final class Registry
     public static function labelForModel(?string $model): string
     {
         return self::forModel($model)?->label() ?? match ($model) {
-            \App\Models\PurchaseItem::class => 'قلم خرید',
-            \App\Models\ConsignmentFlourReturn::class => 'بازگشت آرد امانی',
+            PurchaseItem::class => 'قلم خرید',
+            ConsignmentFlourReturn::class => 'بازگشت آرد امانی',
             default => $model ? class_basename($model) : '—',
         };
     }

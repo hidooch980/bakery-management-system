@@ -3,6 +3,7 @@
 namespace App\Models\Concerns;
 
 use App\Models\AuditLog;
+use App\Models\User;
 use App\Support\AuditReason;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Schema;
@@ -122,7 +123,7 @@ trait RecordsAudit
             'subject' => $this->auditSubject(),
             // کاربری که خودش را پاک می‌کند دیگر ردیفی ندارد که به آن اشاره
             // شود؛ نامش در user_name می‌ماند.
-            'user_id' => $event === AuditLog::DELETED && $this instanceof \App\Models\User && $user?->id === $this->getKey()
+            'user_id' => $event === AuditLog::DELETED && $this instanceof User && $user?->id === $this->getKey()
                 ? null
                 : $user?->id,
             // Copied, not just referenced. A user can be renamed or

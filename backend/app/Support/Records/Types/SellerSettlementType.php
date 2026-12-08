@@ -9,6 +9,7 @@ use App\Support\Records\EditRefused;
 use App\Support\Records\RecordType;
 use App\Support\SellerLedger;
 use App\Support\SellerSettlement;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 
@@ -43,7 +44,7 @@ class SellerSettlementType extends RecordType
         return SellerSettlementRecord::class;
     }
 
-    public function query(): \Illuminate\Database\Eloquent\Builder
+    public function query(): Builder
     {
         return SellerSettlementRecord::query()->with('seller:id,name');
     }

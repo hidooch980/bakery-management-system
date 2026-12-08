@@ -7,6 +7,7 @@ use App\Support\AppCalendar;
 use App\Support\Money;
 use App\Support\Records\Field;
 use App\Support\Records\RecordType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class StaffAdjustmentType extends RecordType
@@ -36,7 +37,7 @@ class StaffAdjustmentType extends RecordType
         return StaffAdjustment::class;
     }
 
-    public function query(): \Illuminate\Database\Eloquent\Builder
+    public function query(): Builder
     {
         return StaffAdjustment::query()->with('user:id,name');
     }

@@ -8,6 +8,7 @@ use App\Support\DoughFormula;
 use App\Support\Records\Field;
 use App\Support\Records\RecordType;
 use App\Support\WhatDeletingCosts;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /** ثبت خمیر. تغییر تعداد کیسه، انبار را با `reconcileStock` خود مدل اصلاح می‌کند. */
@@ -38,7 +39,7 @@ class DoughType extends RecordType
         return DoughEntry::class;
     }
 
-    public function query(): \Illuminate\Database\Eloquent\Builder
+    public function query(): Builder
     {
         return DoughEntry::query()->with('user:id,name');
     }

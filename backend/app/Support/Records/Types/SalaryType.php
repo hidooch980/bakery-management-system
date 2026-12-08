@@ -7,6 +7,7 @@ use App\Support\Money;
 use App\Support\Records\EditRefused;
 use App\Support\Records\Field;
 use App\Support\Records\RecordType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -39,7 +40,7 @@ class SalaryType extends RecordType
         return SalaryPayment::class;
     }
 
-    public function query(): \Illuminate\Database\Eloquent\Builder
+    public function query(): Builder
     {
         return SalaryPayment::query()->with('user:id,name');
     }

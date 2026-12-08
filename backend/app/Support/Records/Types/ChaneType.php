@@ -9,6 +9,7 @@ use App\Support\Records\EditRefused;
 use App\Support\Records\Field;
 use App\Support\Records\RecordType;
 use App\Support\WhatDeletingCosts;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 
@@ -40,7 +41,7 @@ class ChaneType extends RecordType
         return ChaneEntry::class;
     }
 
-    public function query(): \Illuminate\Database\Eloquent\Builder
+    public function query(): Builder
     {
         return ChaneEntry::query()->with('user:id,name');
     }

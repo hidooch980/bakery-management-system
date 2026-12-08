@@ -2,9 +2,8 @@
 
 namespace App\Models;
 
-use App\Models\Concerns\RecordsAudit;
-
 use App\Models\Concerns\BelongsToBakery;
+use App\Models\Concerns\RecordsAudit;
 use App\Support\StockLedger;
 use App\Support\StockReversal;
 use Illuminate\Database\Eloquent\Model;

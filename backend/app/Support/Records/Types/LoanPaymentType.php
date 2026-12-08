@@ -7,6 +7,7 @@ use App\Support\AppCalendar;
 use App\Support\Money;
 use App\Support\Records\Field;
 use App\Support\Records\RecordType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class LoanPaymentType extends RecordType
@@ -41,7 +42,7 @@ class LoanPaymentType extends RecordType
         return 'paid_on';
     }
 
-    public function query(): \Illuminate\Database\Eloquent\Builder
+    public function query(): Builder
     {
         return LoanPayment::query()->with('loan:id,title');
     }

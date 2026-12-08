@@ -7,6 +7,7 @@ use App\Support\AppCalendar;
 use App\Support\Records\EditRefused;
 use App\Support\Records\Field;
 use App\Support\Records\RecordType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 
@@ -37,7 +38,7 @@ class AttendanceType extends RecordType
         return Attendance::class;
     }
 
-    public function query(): \Illuminate\Database\Eloquent\Builder
+    public function query(): Builder
     {
         return Attendance::query()->with('user:id,name');
     }

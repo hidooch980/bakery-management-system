@@ -7,6 +7,7 @@ use App\Support\AppCalendar;
 use App\Support\Money;
 use App\Support\Records\Field;
 use App\Support\Records\RecordType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -47,7 +48,7 @@ class BankTransactionType extends RecordType
         return 'occurred_on';
     }
 
-    public function query(): \Illuminate\Database\Eloquent\Builder
+    public function query(): Builder
     {
         return BankTransaction::query()->with('account')->where('reason', 'manual')->whereNull('source_type');
     }

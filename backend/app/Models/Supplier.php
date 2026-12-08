@@ -2,9 +2,8 @@
 
 namespace App\Models;
 
-use App\Models\Concerns\RecordsAudit;
-
 use App\Models\Concerns\BelongsToBakery;
+use App\Models\Concerns\RecordsAudit;
 use App\Support\Money;
 use Illuminate\Database\Eloquent\Model;
 

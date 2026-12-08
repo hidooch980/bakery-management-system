@@ -2,9 +2,8 @@
 
 namespace App\Models;
 
-use App\Models\Concerns\RecordsAudit;
-
 use App\Models\Concerns\BelongsToBakery;
+use App\Models\Concerns\RecordsAudit;
 use App\Models\Concerns\RemembersLedgerTotal;
 use App\Support\Money;
 use Illuminate\Database\Eloquent\Builder;
@@ -19,7 +18,7 @@ use Illuminate\Support\Collection;
  */
 class BankAccount extends Model
 {
-    use BelongsToBakery, RemembersLedgerTotal, RecordsAudit;
+    use BelongsToBakery, RecordsAudit, RemembersLedgerTotal;
 
     protected $fillable = [
         'title',

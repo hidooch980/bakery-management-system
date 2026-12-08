@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Models\Concerns\RecordsAudit;
-
 use App\Support\CurrentBakery;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;

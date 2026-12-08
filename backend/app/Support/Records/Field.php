@@ -19,22 +19,37 @@ use Illuminate\Support\Carbon;
 final class Field
 {
     public const MONEY = 'money';
+
     public const INT = 'int';
+
     public const DECIMAL = 'decimal';
+
     public const BAGS = 'bags';
+
     public const TEXT = 'text';
+
     public const TEXTAREA = 'textarea';
+
     public const DATE = 'date';
+
     public const TIME = 'time';
+
     public const SELECT = 'select';
+
     public const BOOL = 'bool';
 
     public ?string $suffix = null;
+
     public ?string $help = null;
+
     public bool $nullable = false;
+
     public bool $readonly = false;
+
     public ?float $min = 0;
+
     public ?float $max = null;
+
     public array $options = [];
 
     /** برای خانهٔ «ساعت»: ستونی که تاریخِ روز از آن می‌آید. */
@@ -42,6 +57,7 @@ final class Field
 
     /** خواندن و نوشتن سفارشی، برای خانه‌هایی که مستقیم یک ستون نیستند. */
     public $reader = null;
+
     public $writer = null;
 
     public function __construct(

@@ -7,6 +7,7 @@ use App\Models\InventoryMovement;
 use App\Support\AppCalendar;
 use App\Support\Records\EditRefused;
 use App\Support\Records\RecordType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 
@@ -44,7 +45,7 @@ class StockMovementType extends RecordType
         return InventoryMovement::class;
     }
 
-    public function query(): \Illuminate\Database\Eloquent\Builder
+    public function query(): Builder
     {
         return InventoryMovement::query()
             ->with('item')

@@ -8,6 +8,7 @@ use App\Support\AppCalendar;
 use App\Support\Records\Field;
 use App\Support\Records\Options;
 use App\Support\Records\RecordType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -47,7 +48,7 @@ class ConsignmentType extends RecordType
         return 'occurred_on';
     }
 
-    public function query(): \Illuminate\Database\Eloquent\Builder
+    public function query(): Builder
     {
         return ConsignmentFlour::query()->with('partner:id,name');
     }

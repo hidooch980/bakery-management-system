@@ -5,18 +5,29 @@ namespace Tests\Feature;
 use App\Models\Attendance;
 use App\Models\AuditLog;
 use App\Models\Bakery;
+use App\Models\BakeryShare;
 use App\Models\BankAccount;
 use App\Models\ChaneEntry;
 use App\Models\ConsignmentFlour;
 use App\Models\Customer;
+use App\Models\DieselDelivery;
 use App\Models\DoughEntry;
 use App\Models\Expense;
+use App\Models\FlourAllocation;
+use App\Models\FlourSale;
+use App\Models\Holiday;
+use App\Models\Income;
 use App\Models\InventoryItem;
 use App\Models\InventoryMovement;
 use App\Models\NotificationSetting;
 use App\Models\PartnerFlourChange;
+use App\Models\Purchase;
 use App\Models\Sale;
 use App\Models\SellerSettlementRecord;
+use App\Models\StaffAdjustment;
+use App\Models\StaffAdvance;
+use App\Models\Supplier;
+use App\Models\SupplierPayment;
 use App\Models\User;
 use App\Models\WorkStart;
 use App\Support\Jalali;
@@ -26,7 +37,6 @@ use App\Support\Sms;
 use Database\Seeders\BakerySeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -367,6 +377,7 @@ class TheManagerEditsFromTheAppTest extends TestCase
             }
         }
     }
+
     public function test_هر_بخش_پیش‌نمایش_ویرایش_و_حذف_را_بی‌خطا_می‌دهد(): void
     {
         foreach ([InventoryItem::FLOUR, InventoryItem::SALT, InventoryItem::YEAST_DRY] as $key) {
@@ -376,24 +387,24 @@ class TheManagerEditsFromTheAppTest extends TestCase
         $today = now()->toDateString();
         $customer = Customer::create(['name' => 'مدرسه', 'type' => 'school', 'is_active' => true]);
         $partner = Customer::create(['name' => 'همکار', 'type' => Customer::PARTNER_TYPE, 'is_active' => true]);
-        $supplier = \App\Models\Supplier::create(['name' => 'آسیاب', 'is_active' => true]);
+        $supplier = Supplier::create(['name' => 'آسیاب', 'is_active' => true]);
 
         $this->expense();
         $this->sale();
-        \App\Models\Income::create(['user_id' => $this->admin->id, 'category' => 'other', 'title' => 'اجاره', 'amount' => 50_000, 'received_on' => $today, 'bank_account_id' => $this->account->id]);
-        \App\Models\FlourSale::create(['user_id' => $this->admin->id, 'unit' => 'bag', 'quantity' => 2, 'unit_price' => 100_000, 'payment_type' => 'cash', 'sold_on' => $today]);
-        \App\Models\StaffAdvance::create(['user_id' => $this->seller->id, 'recorded_by' => $this->admin->id, 'amount' => 30_000, 'paid_on' => $today, 'bank_account_id' => $this->account->id]);
-        \App\Models\StaffAdjustment::create(['user_id' => $this->seller->id, 'recorded_by' => $this->admin->id, 'kind' => 'reward', 'basis' => \App\Models\StaffAdjustment::BY_AMOUNT, 'amount' => 20_000, 'occurred_on' => $today, 'reason' => 'کار خوب']);
-        $purchase = \App\Models\Purchase::create(['supplier_id' => $supplier->id, 'user_id' => $this->admin->id, 'purchased_on' => $today, 'paid_amount' => 0]);
+        Income::create(['user_id' => $this->admin->id, 'category' => 'other', 'title' => 'اجاره', 'amount' => 50_000, 'received_on' => $today, 'bank_account_id' => $this->account->id]);
+        FlourSale::create(['user_id' => $this->admin->id, 'unit' => 'bag', 'quantity' => 2, 'unit_price' => 100_000, 'payment_type' => 'cash', 'sold_on' => $today]);
+        StaffAdvance::create(['user_id' => $this->seller->id, 'recorded_by' => $this->admin->id, 'amount' => 30_000, 'paid_on' => $today, 'bank_account_id' => $this->account->id]);
+        StaffAdjustment::create(['user_id' => $this->seller->id, 'recorded_by' => $this->admin->id, 'kind' => 'reward', 'basis' => StaffAdjustment::BY_AMOUNT, 'amount' => 20_000, 'occurred_on' => $today, 'reason' => 'کار خوب']);
+        $purchase = Purchase::create(['supplier_id' => $supplier->id, 'user_id' => $this->admin->id, 'purchased_on' => $today, 'paid_amount' => 0]);
         $purchase->items()->create(['inventory_item_id' => InventoryItem::ofKey(InventoryItem::FLOUR)->id, 'bags' => 2, 'amount' => 400_000]);
-        \App\Models\SupplierPayment::create(['supplier_id' => $supplier->id, 'user_id' => $this->admin->id, 'amount' => 10_000, 'paid_on' => $today, 'bank_account_id' => $this->account->id]);
+        SupplierPayment::create(['supplier_id' => $supplier->id, 'user_id' => $this->admin->id, 'amount' => 10_000, 'paid_on' => $today, 'bank_account_id' => $this->account->id]);
         InventoryItem::ofKey(InventoryItem::FLOUR)->move('in', 40, 'manual', $this->admin->id);
         ConsignmentFlour::create(['customer_id' => $partner->id, 'direction' => 'lent', 'bags' => 1, 'occurred_on' => $today]);
-        \App\Models\DieselDelivery::create(['user_id' => $this->admin->id, 'received_on' => $today, 'litres' => 100, 'amount' => 0]);
-        \App\Models\FlourAllocation::create(['month_start' => Jalali::currentMonthRange()[0]->toDateString(), 'month_label' => 'این ماه', 'total_bags' => 90, 'carryover_bags' => 0]);
+        DieselDelivery::create(['user_id' => $this->admin->id, 'received_on' => $today, 'litres' => 100, 'amount' => 0]);
+        FlourAllocation::create(['month_start' => Jalali::currentMonthRange()[0]->toDateString(), 'month_label' => 'این ماه', 'total_bags' => 90, 'carryover_bags' => 0]);
         Attendance::create(['user_id' => $this->seller->id, 'date' => $today, 'checked_in_at' => now()->setTime(7, 0)]);
-        \App\Models\Holiday::create(['date' => $today, 'title' => 'تعطیل', 'type' => 'shop']);
-        \App\Models\BakeryShare::create(['name' => 'شریک', 'dang' => 3, 'is_active' => true]);
+        Holiday::create(['date' => $today, 'title' => 'تعطیل', 'type' => 'shop']);
+        BakeryShare::create(['name' => 'شریک', 'dang' => 3, 'is_active' => true]);
         $this->account->record('in', 5_000, 'manual', $this->admin->id, null, 'دستی', now());
 
         foreach (array_keys(Registry::all()) as $key) {
@@ -420,9 +431,10 @@ class TheManagerEditsFromTheAppTest extends TestCase
 
         $this->assertNotNull(Expense::first());
     }
+
     public function test_دلیل_اصلاح_مساعده_یادداشت_خود_رکورد_را_پاک_نمی‌کند(): void
     {
-        $advance = \App\Models\StaffAdvance::create([
+        $advance = StaffAdvance::create([
             'user_id' => $this->seller->id, 'recorded_by' => $this->admin->id, 'amount' => 300,
             'paid_on' => now()->toDateString(), 'bank_account_id' => $this->account->id, 'note' => 'برای اجاره خانه',
         ]);
@@ -432,7 +444,7 @@ class TheManagerEditsFromTheAppTest extends TestCase
             ->assertOk();
 
         $this->assertSame('برای اجاره خانه', $advance->fresh()->note);
-        $this->assertSame('مبلغ اشتباه بود', AuditLog::where('auditable_type', \App\Models\StaffAdvance::class)
+        $this->assertSame('مبلغ اشتباه بود', AuditLog::where('auditable_type', StaffAdvance::class)
             ->where('event', 'updated')->latest('id')->first()->reason);
 
         $this->actingAs($this->admin, 'sanctum')
@@ -445,7 +457,7 @@ class TheManagerEditsFromTheAppTest extends TestCase
     {
         $till = BankAccount::create(['title' => 'صندوق', 'is_cash_box' => true, 'is_active' => true]);
         $card = BankAccount::cardAccount() ?? $this->account;
-        $income = \App\Models\Income::create([
+        $income = Income::create([
             'user_id' => $this->admin->id, 'category' => 'other', 'title' => 'اجاره', 'amount' => 50_000,
             'received_on' => now()->toDateString(), 'bank_account_id' => $till->id,
         ]);

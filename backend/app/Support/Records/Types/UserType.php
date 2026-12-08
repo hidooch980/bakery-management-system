@@ -2,11 +2,14 @@
 
 namespace App\Support\Records\Types;
 
+use App\Http\Controllers\Api\UserManagementController;
 use App\Models\User;
+use App\Support\Jalali;
 use App\Support\Money;
 use App\Support\Records\EditRefused;
 use App\Support\Records\Field;
 use App\Support\Records\RecordType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 
@@ -51,7 +54,7 @@ class UserType extends RecordType
         return false;
     }
 
-    public function query(): \Illuminate\Database\Eloquent\Builder
+    public function query(): Builder
     {
         return User::ofCurrentBakery()->with('roles:id,name');
     }
@@ -73,7 +76,7 @@ class UserType extends RecordType
         }
 
         if (isset($values['phone'])) {
-            $phone = preg_replace('/\D+/', '', \App\Support\Jalali::toLatinDigits((string) $values['phone']));
+            $phone = preg_replace('/\D+/', '', Jalali::toLatinDigits((string) $values['phone']));
             if (User::query()->where('phone', $phone)->whereKeyNot($record->getKey())->exists()) {
                 throw new EditRefused('این شماره برای کاربر دیگری ثبت است.', 422, 'invalid');
             }
@@ -93,7 +96,7 @@ class UserType extends RecordType
 
         return [
             'title' => (string) $record->name,
-            'subtitle' => $record->getRoleNames()->map(fn ($r) => \App\Http\Controllers\Api\UserManagementController::ROLE_LABELS[$r] ?? $r)->implode('، ')
+            'subtitle' => $record->getRoleNames()->map(fn ($r) => UserManagementController::ROLE_LABELS[$r] ?? $r)->implode('، ')
                 .($phone ? ' · ••••'.substr($phone, -4) : '').($record->is_active ? '' : ' · غیرفعال'),
             'amount' => $record->monthly_salary ? Money::format($record->monthly_salary) : null,
         ];

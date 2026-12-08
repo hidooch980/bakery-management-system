@@ -11,6 +11,7 @@ use App\Support\Records\EditRefused;
 use App\Support\Records\Field;
 use App\Support\Records\Options;
 use App\Support\Records\RecordType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 
@@ -48,7 +49,7 @@ class SaleType extends RecordType
         return Sale::class;
     }
 
-    public function query(): \Illuminate\Database\Eloquent\Builder
+    public function query(): Builder
     {
         return Sale::query()->with(['user:id,name', 'customer:id,name']);
     }
