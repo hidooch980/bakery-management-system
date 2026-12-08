@@ -76,6 +76,7 @@ GET api/v1/inventory/movements                              admin, seller
 GET api/v1/loans                                            admin
 GET api/v1/me                                               (any signed-in)
 GET api/v1/my-collections                                   admin, seller
+GET api/v1/owner-home                                       admin
 GET api/v1/penalty-requests                                 admin
 GET api/v1/penalty-requests/mine                            admin, seller
 GET api/v1/penalty-requests/options                         admin, seller

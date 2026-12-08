@@ -1,0 +1,391 @@
+<?php
+
+namespace App\Support;
+
+use App\Filament\Pages\Reports\YieldReportPage;
+use App\Filament\Resources\FlourAllocationResource;
+use App\Filament\Resources\InventoryItemResource;
+use App\Models\FlourAllocationPeriod;
+use App\Models\InventoryItem;
+use App\Models\Sale;
+use App\Models\User;
+use App\Support\Reports\Fa;
+use App\Support\Reports\Figures;
+use Illuminate\Support\Carbon;
+
+/**
+ * خانهٔ مدیر (طرح ۴): سه عدد، مسیر «از آرد تا نان» برای روز قبل، و حداکثر
+ * سه کار امروز.
+ *
+ * هیچ تعریف تازه‌ای از سود، پول یا بدهی اینجا ساخته نمی‌شود: سود همان
+ * Ledger::profit در ماه سهمیه است که «سود خالص ماه» پنل نشان می‌داد،
+ * «پول نقد و بانک» همان سطر «موجودی حساب‌های بانکی» ترازنامه (صندوق نقد هم
+ * یک حساب است) و «بدهی‌ها» جمع بدهی‌های همان ترازنامه. چانه و کسری هم از
+ * Figures می‌آیند، همان جایی که گزارش «بازده و ضایعات» از آن می‌خواند.
+ *
+ * اپ و پنل هر دو همین آرایه را می‌خوانند تا دو جواب متفاوت ندهند.
+ */
+final class OwnerHome
+{
+    /**
+     * حد کسری نان در یک روز. مالک هنوز عددی نگفته؛ این همان عدد طرح است و
+     * موقت است. در کد هم حد دیگری برای کسریِ «نان» نبود (قاعدهٔ فروشنده
+     * کسری را به پول می‌سنجد، نه به نان).
+     */
+    public const SHORTAGE_LIMIT_LOAVES = 100;
+
+    /**
+     * آرد کم: کمتر از این تعداد کیسه. موقت، از روی طرح. اگر مالک برای آرد
+     * در انبار حد هشدار گذاشته باشد، همان حد (به کیلو) جای این را می‌گیرد.
+     */
+    public const FLOUR_LOW_BAGS = 40;
+
+    /** فروش وقتی «بهتر شد» یا «کم شد» که دست‌کم این‌قدر درصد جابه‌جا شود. */
+    public const SALES_CHANGE_PERCENT = 2.0;
+
+    /** بازده وقتی «بالا رفت» یا «پایین آمد» که دست‌کم این‌قدر چانه در کیسه جابه‌جا شود. */
+    public const YIELD_CHANGE_PER_BAG = 1.0;
+
+    /** روند بازده از چند ماه شمسی اخیر (با ماه جاری). */
+    public const TREND_MONTHS = 5;
+
+    /** نوع‌هایی که پول شدند: همان دستهٔ «کارتخوان» و «نقد و نسیه و مدارس» گزارش بازده. */
+    public const SOLD_TYPES = ['card', 'cash', 'credit', 'schools', 'other'];
+
+    public const MAX_TASKS = 3;
+
+    /** @return array<string, mixed> */
+    public static function build(?Carbon $now = null): array
+    {
+        $now = ($now ?? now())->copy();
+        $today = $now->copy()->startOfDay();
+        $yesterday = $today->copy()->subDay();
+
+        $day = self::day($yesterday);
+        $before = self::day($yesterday->copy()->subDay());
+        $shortLimit = self::SHORTAGE_LIMIT_LOAVES;
+
+        return [
+            'title' => 'خانه مدیر',
+            'today_label' => 'امروز',
+            'date' => Fa::digits(Jalali::longDate($now)),
+            'figures' => self::figures($now),
+            'path' => [
+                'date' => Fa::digits(Jalali::longDate($yesterday)),
+                'has_data' => $day['has_data'],
+                'sentence' => self::sentence($day, $before, $shortLimit),
+                'steps' => $day['has_data'] ? self::steps($day, $before, $shortLimit) : [],
+                'trend' => self::trend($now),
+            ],
+            'tasks' => array_slice(array_values(array_filter([
+                self::shortageTask($day, $shortLimit),
+                self::naninoTask($today),
+                self::flourTask(),
+            ])), 0, self::MAX_TASKS),
+            'empty_tasks' => 'امروز کاری لازم نیست',
+            'thresholds' => [
+                'shortage_loaves' => $shortLimit,
+                'flour_bags' => self::flourLimitBags(),
+                // هیچ‌کدام را مالک تعیین نکرده است.
+                'provisional' => self::flourThresholdIsOwners() ? ['shortage_loaves'] : ['shortage_loaves', 'flour_bags'],
+            ],
+            'currency' => Money::currency(),
+            'currency_label' => Money::label(),
+        ];
+    }
+
+    /** سه عدد بالای صفحه. */
+    private static function figures(Carbon $now): array
+    {
+        [$from, $to] = Jalali::quotaPeriodFor($now);
+        $sheet = BalanceSheet::build();
+        $assets = collect($sheet['assets'])->keyBy('key');
+
+        $profit = Ledger::profit($from, $to);
+        $cash = (float) ($assets['bank']['amount'] ?? 0);
+        $debts = (float) $sheet['liability_total'];
+
+        return [
+            self::money('profit', 'سود این ماه', $profit, $profit >= 0 ? 'good' : 'bad'),
+            self::money('cash_bank', 'پول نقد و بانک', $cash, null),
+            self::money('debts', 'بدهی‌ها', $debts, null),
+        ];
+    }
+
+    private static function money(string $key, string $label, float $toman, ?string $tone): array
+    {
+        return [
+            'key' => $key,
+            'label' => $label,
+            'amount' => round($toman, 2),
+            'value' => Fa::number(Money::convert($toman)),
+            'unit' => Money::label(),
+            'tone' => $tone,
+        ];
+    }
+
+    /** آنچه یک روز از آرد تا نان رسید. */
+    private static function day(Carbon $date): array
+    {
+        $from = $date->copy()->startOfDay();
+        $to = $date->copy()->endOfDay();
+        $prod = Figures::production($from, $to);
+        $sales = Figures::salesByType($from, $to);
+        $sold = 0;
+        foreach (self::SOLD_TYPES as $type) {
+            $sold += $sales[$type]['loaves'] ?? 0;
+        }
+
+        return [
+            'from' => $from,
+            'to' => $to,
+            'bags' => (float) $prod['bags'],
+            'chane' => (int) $prod['chane'],
+            'per_bag' => $prod['per_bag'],
+            'sold' => (int) $sold,
+            'shortage' => Figures::shortfallLoaves($sales),
+            'has_data' => $prod['bags'] > 0 || $prod['chane'] > 0 || Figures::totalLoaves($sales) > 0,
+        ];
+    }
+
+    /**
+     * یک جمله دربارهٔ روز قبل، از مقایسهٔ واقعی با روز پیش از آن.
+     * چیزی که رخ نداده گفته نمی‌شود؛ هر تکه رنگ خودش را دارد.
+     *
+     * @return array{text: string, parts: array<int, array{text: string, tone: ?string}>}
+     */
+    public static function sentence(array $day, array $before, int $shortLimit): array
+    {
+        if (! $day['has_data']) {
+            return self::plain('برای روز قبل خمیر، چانه یا فروشی ثبت نشده است.');
+        }
+
+        $good = [];
+        $bad = [];
+
+        $comparable = $before['has_data'];
+        if ($comparable && $before['sold'] > 0) {
+            $change = ($day['sold'] - $before['sold']) / $before['sold'] * 100;
+            if ($change >= self::SALES_CHANGE_PERCENT) {
+                $good[] = ['فروش بهتر شد', 'good'];
+            } elseif ($change <= -self::SALES_CHANGE_PERCENT) {
+                $bad[] = ['فروش کم شد', 'warn'];
+            }
+        }
+
+        if ($comparable && $day['per_bag'] !== null && $before['per_bag'] !== null) {
+            $delta = $day['per_bag'] - $before['per_bag'];
+            if ($delta >= self::YIELD_CHANGE_PER_BAG) {
+                $good[] = ['بازده بالا رفت', 'good'];
+            } elseif ($delta <= -self::YIELD_CHANGE_PER_BAG) {
+                $bad[] = ['بازده پایین آمد', 'warn'];
+            }
+        }
+
+        if ($day['shortage'] > $shortLimit) {
+            $bad[] = ['کسری از حد گذشت', 'bad'];
+        }
+
+        if ($good === [] && $bad === []) {
+            return self::plain($comparable
+                ? 'روز قبل فروش و بازده نسبت به روز پیش از آن تغییر چشمگیری نداشت.'
+                : 'برای روز پیش از آن داده‌ای نیست، پس روز قبل با چیزی مقایسه نشد.');
+        }
+
+        $parts = [['text' => 'روز قبل ', 'tone' => null]];
+        $join = function (array $items) use (&$parts) {
+            foreach ($items as $i => [$text, $tone]) {
+                if ($i > 0) {
+                    $parts[] = ['text' => $i === count($items) - 1 ? ' و ' : '، ', 'tone' => null];
+                }
+                $parts[] = ['text' => $text, 'tone' => $tone];
+            }
+        };
+        $join($good);
+        if ($good !== [] && $bad !== []) {
+            $parts[] = ['text' => '، ولی ', 'tone' => null];
+        }
+        $join($bad);
+        $parts[] = ['text' => '.', 'tone' => null];
+
+        return ['text' => implode('', array_column($parts, 'text')), 'parts' => $parts];
+    }
+
+    private static function plain(string $text): array
+    {
+        return ['text' => $text, 'parts' => [['text' => $text, 'tone' => null]]];
+    }
+
+    /** مسیر از راست به چپ: آرد ← چانه ← نان فروخته ← کسری. */
+    private static function steps(array $day, array $before, int $shortLimit): array
+    {
+        // چانه وقتی زرد است که بازده نسبت به روز پیش از آن پایین آمده باشد.
+        $yieldFell = $day['per_bag'] !== null && ($before['per_bag'] ?? null) !== null
+            && -self::YIELD_CHANGE_PER_BAG >= $day['per_bag'] - $before['per_bag'];
+
+        return [
+            ['key' => 'flour', 'label' => 'آرد خمیرگیری', 'value' => Fa::number($day['bags'], 1),
+                'unit' => 'کیسه', 'note' => null, 'tone' => null],
+            ['key' => 'chane', 'label' => 'چانه', 'value' => Fa::number($day['chane']), 'unit' => null,
+                'note' => $day['per_bag'] === null ? null : Fa::number($day['per_bag'], 1).' در کیسه',
+                'tone' => $yieldFell ? 'warn' : null],
+            ['key' => 'sold', 'label' => 'نان فروخته', 'value' => Fa::number($day['sold']), 'unit' => null,
+                'note' => null, 'tone' => null],
+            ['key' => 'shortage', 'label' => 'نان کسری', 'value' => Fa::number($day['shortage']), 'unit' => null,
+                'note' => null, 'tone' => 'bad', 'over_limit' => $day['shortage'] > $shortLimit],
+        ];
+    }
+
+    /** میانگین ماهانهٔ چانه در کیسه، از قدیمی‌ترین ماهِ دارای داده تا تازه‌ترین. */
+    private static function trend(Carbon $now): ?array
+    {
+        $ranges = [];
+        $cursor = $now->copy();
+        for ($i = 0; $i < self::TREND_MONTHS; $i++) {
+            [$from, $to] = Jalali::monthRangeFor($cursor);
+            array_unshift($ranges, [$from, min($to, $now->copy()->endOfDay())]);
+            $cursor = $from->copy()->subDay();
+        }
+
+        $months = [];
+        foreach ($ranges as [$from, $to]) {
+            $prod = Figures::production($from, $to);
+            if ($prod['per_bag'] !== null) {
+                $months[] = ['month' => (string) Jalali::format($from, 'F'), 'per_bag' => $prod['per_bag']];
+            }
+        }
+
+        if ($months === []) {
+            return null;
+        }
+
+        $first = $months[0];
+        $last = $months[count($months) - 1];
+        $text = count($months) === 1
+            ? 'میانگین ماهانهٔ بازده: '.Fa::number($last['per_bag'], 1).' چانه در کیسه '.$last['month']
+            : 'میانگین ماهانهٔ بازده: '.Fa::number($first['per_bag'], 1).' چانه در کیسه '.$first['month']
+                .' ← '.Fa::number($last['per_bag'], 1).' '.$last['month'];
+
+        return ['text' => $text, 'months' => $months];
+    }
+
+    /** کسری روز قبل از حد گذشته باشد. عدد کسری تکرار نمی‌شود؛ آن در مسیر است. */
+    private static function shortageTask(array $day, int $limit): ?array
+    {
+        if ($day['shortage'] <= $limit) {
+            return null;
+        }
+
+        // نوبت (صبح/عصر) در فروش ثبت نمی‌شود؛ نزدیک‌ترین داده نام فروشنده است.
+        $top = Sale::query()
+            ->whereBetween('created_at', [$day['from'], $day['to']])
+            ->selectRaw("user_id, sum(case when payment_type = 'shortfall' then bread_count else 0 end) + sum(coalesce(shortfall_count,0)) s")
+            ->groupBy('user_id')
+            ->orderByDesc('s')
+            ->toBase()
+            ->get()
+            ->filter(fn ($r) => (int) $r->s > 0);
+        $name = $top->count() > 1 ? User::query()->whereKey($top->first()->user_id)->value('name') : null;
+
+        return [
+            'key' => 'shortage',
+            'tone' => 'bad',
+            'title' => 'علت کسری را بررسی کنید',
+            // شمار کسری اینجا تکرار نمی‌شود؛ در مسیر آمده است.
+            'detail' => $name ? 'بیشترین کسری در فروشِ '.$name : null,
+            'action' => 'بررسی',
+            'app' => ['type' => 'report', 'key' => 'yield', 'title' => 'بازده و ضایعات'],
+            'panel_url' => self::url(fn () => YieldReportPage::getUrl()),
+        ];
+    }
+
+    /** آخرین دورهٔ ده‌روزهٔ تمام‌شده که رقم نانینو (کارتخوان) ندارد. */
+    private static function naninoTask(Carbon $today): ?array
+    {
+        $period = FlourAllocationPeriod::query()
+            ->whereNull('system_bread_count')
+            ->whereDate('ends_on', '<', $today->toDateString())
+            ->orderByDesc('ends_on')
+            ->first();
+
+        if (! $period) {
+            return null;
+        }
+
+        $days = (int) $period->ends_on->copy()->startOfDay()->diffInDays($today);
+        $sameMonth = Jalali::format($period->starts_on, 'm') === Jalali::format($period->ends_on, 'm');
+        $range = $sameMonth
+            ? Jalali::format($period->starts_on, 'j').' تا '.Jalali::format($period->ends_on, 'j F')
+            : Jalali::format($period->starts_on, 'j F').' تا '.Jalali::format($period->ends_on, 'j F');
+
+        return [
+            'key' => 'nanino',
+            'tone' => 'warn',
+            'title' => 'رقم نانینو '.Fa::digits($range).' را ثبت کنید',
+            'detail' => $days <= 0 ? 'دوره دیروز تمام شد' : Fa::digits((string) $days).' روز از پایان دوره گذشته',
+            'action' => 'ثبت',
+            // در اپ صفحهٔ ثبت رقم کارتخوان نیست؛ نزدیک‌ترین، گزارش «کارتخوان و سامانه» است.
+            'app' => ['type' => 'report', 'key' => 'card-system', 'title' => 'کارتخوان و سامانه'],
+            'panel_url' => self::url(fn () => FlourAllocationResource::getUrl('index', [
+                'tableAction' => 'readerFigures',
+                'tableActionRecord' => $period->flour_allocation_id,
+            ])),
+        ];
+    }
+
+    private static function flourThresholdIsOwners(): bool
+    {
+        return InventoryItem::ofKey(InventoryItem::FLOUR)->low_threshold !== null;
+    }
+
+    private static function flourLimitBags(): float
+    {
+        $flour = InventoryItem::ofKey(InventoryItem::FLOUR);
+        $bag = DoughFormula::fromBakery()->bagWeightKg;
+        if ($flour->low_threshold !== null && $bag > 0) {
+            return round((float) $flour->low_threshold / $bag, 2);
+        }
+
+        return (float) self::FLOUR_LOW_BAGS;
+    }
+
+    /** آرد باقی‌مانده فقط همین‌جا عدد دارد. */
+    private static function flourTask(): ?array
+    {
+        $bag = DoughFormula::fromBakery()->bagWeightKg;
+        if ($bag <= 0) {
+            return null;
+        }
+        $kg = (float) InventoryItem::ofKey(InventoryItem::FLOUR)->balance;
+        $bags = $kg / $bag;
+        if ($bags >= self::flourLimitBags()) {
+            return null;
+        }
+
+        $burn = Outlook::flourBurnPerDay();
+        $detail = Fa::number(max(0, $bags), 0).' کیسه مانده';
+        if ($burn !== null && $burn['perDay'] > 0 && $kg > 0) {
+            $detail .= '؛ برای حدود '.Fa::number(round($kg / $burn['perDay'], 1), 1).' روز کافی است';
+        }
+
+        return [
+            'key' => 'flour',
+            'tone' => 'warn',
+            'title' => 'آرد سفارش دهید',
+            'detail' => $detail,
+            'action' => 'سفارش',
+            'app' => ['type' => 'tab', 'key' => 'warehouse', 'title' => 'انبار'],
+            'panel_url' => self::url(fn () => InventoryItemResource::getUrl('index')),
+        ];
+    }
+
+    /** نشانی پنل؛ بیرون از پنل (مثلاً در API) اگر ساخته نشد، خالی. */
+    private static function url(callable $make): ?string
+    {
+        try {
+            return $make();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+}

@@ -27,6 +27,7 @@ use App\Http\Controllers\Api\HolidayController;
 use App\Http\Controllers\Api\IncomeController;
 use App\Http\Controllers\Api\InventoryController;
 use App\Http\Controllers\Api\LoanController;
+use App\Http\Controllers\Api\OwnerHomeController;
 use App\Http\Controllers\Api\PowerBiExportController;
 use App\Http\Controllers\Api\PurchaseController;
 use App\Http\Controllers\Api\QuotaController;
@@ -380,6 +381,11 @@ Route::prefix('v1')->group(function () {
             // the shop sound, and what is the owner's to do. Same words as
             // the panel, composed in one class so the two cannot drift.
             Route::get('/today', [TodayController::class, 'show']);
+
+            // خانهٔ مدیر (طرح ۴): سه عدد، مسیر آرد تا نان و کارهای امروز.
+            // فقط مالک؛ مدیرِ داخلی با همین مجوز گزارش هم آن را نمی‌بیند.
+            Route::get('/owner-home', [OwnerHomeController::class, 'show'])
+                ->middleware('role:admin');
 
             Route::get('/reports/dashboard', [ReportController::class, 'dashboard']);
             Route::get('/reports/production', [ReportController::class, 'production']);

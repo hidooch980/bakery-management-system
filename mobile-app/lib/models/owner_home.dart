@@ -1,0 +1,168 @@
+import '../utils/formatters.dart';
+
+/// خانهٔ مدیر (طرح ۴) همان‌طور که سرور می‌سازد؛ پنل هم همین را می‌کشد.
+class OwnerHome {
+  const OwnerHome({
+    required this.title,
+    required this.todayLabel,
+    required this.date,
+    required this.figures,
+    required this.path,
+    required this.tasks,
+    required this.emptyTasks,
+    required this.currency,
+  });
+
+  final String title;
+  final String todayLabel;
+  final String date;
+  final List<OwnerFigure> figures;
+  final OwnerPath path;
+  final List<OwnerTask> tasks;
+  final String emptyTasks;
+  final Currency currency;
+
+  factory OwnerHome.fromJson(Map<String, dynamic> json) => OwnerHome(
+        title: json['title'] as String? ?? 'خانه مدیر',
+        todayLabel: json['today_label'] as String? ?? 'امروز',
+        date: json['date'] as String? ?? '',
+        figures: [
+          for (final f in (json['figures'] as List? ?? const []))
+            OwnerFigure.fromJson(f as Map<String, dynamic>)
+        ],
+        path: OwnerPath.fromJson(
+            (json['path'] as Map?)?.cast<String, dynamic>() ?? const {}),
+        tasks: [
+          for (final t in (json['tasks'] as List? ?? const []))
+            OwnerTask.fromJson(t as Map<String, dynamic>)
+        ].take(3).toList(),
+        emptyTasks: json['empty_tasks'] as String? ?? 'امروز کاری لازم نیست',
+        currency: Currency.fromApi(json['currency'] as String?),
+      );
+}
+
+class OwnerFigure {
+  const OwnerFigure(
+      {required this.key,
+      required this.label,
+      required this.amount,
+      this.tone});
+
+  final String key;
+  final String label;
+
+  /// تومانِ ذخیره‌شده؛ نمایش با MoneyFormat و واحد نانوایی است.
+  final num amount;
+  final String? tone;
+
+  factory OwnerFigure.fromJson(Map<String, dynamic> json) => OwnerFigure(
+        key: json['key'] as String? ?? '',
+        label: json['label'] as String? ?? '',
+        amount: json['amount'] as num? ?? 0,
+        tone: json['tone'] as String?,
+      );
+}
+
+/// یک تکه از جمله؛ tone رنگش را می‌گوید (good، warn، bad یا هیچ).
+class SentencePart {
+  const SentencePart(this.text, this.tone);
+  final String text;
+  final String? tone;
+}
+
+class PathStep {
+  const PathStep(
+      {required this.key,
+      required this.label,
+      required this.value,
+      this.unit,
+      this.note,
+      this.tone});
+
+  final String key;
+  final String label;
+  final String value;
+  final String? unit;
+  final String? note;
+  final String? tone;
+
+  factory PathStep.fromJson(Map<String, dynamic> json) => PathStep(
+        key: json['key'] as String? ?? '',
+        label: json['label'] as String? ?? '',
+        value: json['value'] as String? ?? '',
+        unit: json['unit'] as String?,
+        note: json['note'] as String?,
+        tone: json['tone'] as String?,
+      );
+}
+
+class OwnerPath {
+  const OwnerPath(
+      {required this.hasData,
+      required this.sentence,
+      required this.steps,
+      this.trend});
+
+  final bool hasData;
+  final List<SentencePart> sentence;
+  final List<PathStep> steps;
+  final String? trend;
+
+  factory OwnerPath.fromJson(Map<String, dynamic> json) {
+    final sentence = (json['sentence'] as Map?)?.cast<String, dynamic>();
+    return OwnerPath(
+      hasData: json['has_data'] as bool? ?? false,
+      sentence: [
+        for (final p in (sentence?['parts'] as List? ?? const []))
+          SentencePart(
+              (p as Map)['text'] as String? ?? '', p['tone'] as String?)
+      ],
+      steps: [
+        for (final s in (json['steps'] as List? ?? const []))
+          PathStep.fromJson(s as Map<String, dynamic>)
+      ],
+      trend: (json['trend'] as Map?)?['text'] as String?,
+    );
+  }
+}
+
+/// جایی که دکمهٔ یک کار در اپ باز می‌کند: یک گزارش موجود یا یک تب.
+class TaskTarget {
+  const TaskTarget(
+      {required this.type, required this.key, required this.title});
+  final String type;
+  final String key;
+  final String title;
+}
+
+class OwnerTask {
+  const OwnerTask(
+      {required this.key,
+      required this.title,
+      this.detail,
+      required this.action,
+      required this.tone,
+      required this.target});
+
+  final String key;
+  final String title;
+  final String? detail;
+  final String action;
+  final String tone;
+  final TaskTarget target;
+
+  factory OwnerTask.fromJson(Map<String, dynamic> json) {
+    final app = (json['app'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return OwnerTask(
+      key: json['key'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      detail: json['detail'] as String?,
+      action: json['action'] as String? ?? '',
+      tone: json['tone'] as String? ?? 'warn',
+      target: TaskTarget(
+          type: app['type'] as String? ?? 'tab',
+          key: app['key'] as String? ?? '',
+          title: app['title'] as String? ?? ''),
+    );
+  }
+}

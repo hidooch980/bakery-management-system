@@ -8,6 +8,7 @@ import '../../utils/formatters.dart';
 import '../../widgets/role_home_scaffold.dart';
 import 'admin_finance_tab.dart';
 import 'admin_today_tab.dart';
+import 'owner_home_tab.dart';
 import 'bank_sms/bank_sms_pages.dart';
 import 'admin_overview_tab.dart';
 import 'admin_staff_tab.dart';
@@ -54,71 +55,79 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
     return BankSmsGate(
       hub: BankSmsHub.of(widget.api),
       child: RoleHomeScaffold(
-      api: widget.api,
-      bakery: _bakery,
-      // «ویرایش سوابق» از هر تب یک لمس فاصله دارد.
-      actions: [
-        IconButton(
-          tooltip: 'ویرایش سوابق',
-          icon: const Icon(Icons.edit_note_rounded),
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => RecordsHubScreen(api: widget.api))),
-        ),
-      ],
-      tabs: [
-        // First, and first for a reason: an answer before four tabs of
-        // figures. «خلاصه» keeps everything it had for anyone who wants
-        // to read the numbers themselves.
-        HomeTab(
-          label: 'امروز',
-          title: 'امروز',
-          icon: Icons.wb_sunny_outlined,
-          selectedIcon: Icons.wb_sunny_rounded,
-          builder: (_) => AdminTodayTab(api: widget.api),
-        ),
-        HomeTab(
-          label: 'خلاصه',
-          destination: 'overview',
-          title: 'خلاصه امروز',
-          icon: Icons.dashboard_outlined,
-          selectedIcon: Icons.dashboard_rounded,
-          builder: (_) => AdminOverviewTab(api: widget.api, bakery: _bakery),
-        ),
-        HomeTab(
-          label: 'مالی',
-          destination: 'finance',
-          title: 'مالی',
-          icon: Icons.account_balance_wallet_outlined,
-          selectedIcon: Icons.account_balance_wallet_rounded,
-          builder: (_) => AdminFinanceTab(api: widget.api, bakery: _bakery),
-        ),
-        HomeTab(
-          label: 'انبار',
-          destination: 'warehouse',
-          title: 'انبار',
-          icon: Icons.warehouse_outlined,
-          selectedIcon: Icons.warehouse_rounded,
-          builder: (_) => AdminWarehouseTab(api: widget.api),
-        ),
-        HomeTab(
-          label: 'کارکنان',
-          destination: 'staff',
-          title: 'کارکنان',
-          icon: Icons.people_outline_rounded,
-          selectedIcon: Icons.people_rounded,
-          builder: (_) => AdminStaffTab(api: widget.api),
-        ),
-        // همهٔ گزارش‌های پنل، با همان دوره و همان خروجی اکسل و PDF.
-        HomeTab(
-          label: 'گزارش',
-          destination: 'reports',
-          title: 'گزارش‌ها',
-          icon: Icons.bar_chart_outlined,
-          selectedIcon: Icons.bar_chart_rounded,
-          builder: (_) => ReportsTab(api: widget.api),
-        ),
-      ],
-    ),
+        api: widget.api,
+        bakery: _bakery,
+        // «ویرایش سوابق» از هر تب یک لمس فاصله دارد.
+        actions: [
+          // بررسی دفتر و کارهای حقوق و درخواست‌ها، که پیش‌تر تب «امروز» بود.
+          IconButton(
+            tooltip: 'وضعیت دفتر',
+            icon: const Icon(Icons.fact_check_outlined),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => Scaffold(
+                    appBar: AppBar(title: const Text('وضعیت دفتر')),
+                    body: AdminTodayTab(api: widget.api)))),
+          ),
+          IconButton(
+            tooltip: 'ویرایش سوابق',
+            icon: const Icon(Icons.edit_note_rounded),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => RecordsHubScreen(api: widget.api))),
+          ),
+        ],
+        tabs: [
+          // خانهٔ مدیر (طرح ۴): سه عدد، از آرد تا نان، کارهای امروز.
+          // پاسخ «دفتر سالم است؟» از دکمهٔ بالای صفحه باز می‌شود.
+          HomeTab(
+            label: 'خانه',
+            title: 'خانه مدیر',
+            icon: Icons.home_outlined,
+            selectedIcon: Icons.home_rounded,
+            builder: (_) => OwnerHomeTab(api: widget.api),
+          ),
+          HomeTab(
+            label: 'خلاصه',
+            destination: 'overview',
+            title: 'خلاصه امروز',
+            icon: Icons.dashboard_outlined,
+            selectedIcon: Icons.dashboard_rounded,
+            builder: (_) => AdminOverviewTab(api: widget.api, bakery: _bakery),
+          ),
+          HomeTab(
+            label: 'مالی',
+            destination: 'finance',
+            title: 'مالی',
+            icon: Icons.account_balance_wallet_outlined,
+            selectedIcon: Icons.account_balance_wallet_rounded,
+            builder: (_) => AdminFinanceTab(api: widget.api, bakery: _bakery),
+          ),
+          HomeTab(
+            label: 'انبار',
+            destination: 'warehouse',
+            title: 'انبار',
+            icon: Icons.warehouse_outlined,
+            selectedIcon: Icons.warehouse_rounded,
+            builder: (_) => AdminWarehouseTab(api: widget.api),
+          ),
+          HomeTab(
+            label: 'کارکنان',
+            destination: 'staff',
+            title: 'کارکنان',
+            icon: Icons.people_outline_rounded,
+            selectedIcon: Icons.people_rounded,
+            builder: (_) => AdminStaffTab(api: widget.api),
+          ),
+          // همهٔ گزارش‌های پنل، با همان دوره و همان خروجی اکسل و PDF.
+          HomeTab(
+            label: 'گزارش',
+            destination: 'reports',
+            title: 'گزارش‌ها',
+            icon: Icons.bar_chart_outlined,
+            selectedIcon: Icons.bar_chart_rounded,
+            builder: (_) => ReportsTab(api: widget.api),
+          ),
+        ],
+      ),
     );
   }
 }

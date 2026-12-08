@@ -13,6 +13,7 @@ import '../models/purchase.dart';
 import '../models/staff_adjustment.dart';
 import '../models/stock_count.dart';
 import '../models/today_answer.dart';
+import '../models/owner_home.dart';
 import '../models/flour_sale.dart';
 import '../models/ledger_entry.dart';
 import '../models/seller_account.dart';
@@ -1339,6 +1340,13 @@ class BakeryApi {
     final body = await _client.getCached('/today');
 
     return TodayAnswer.fromJson(body['data'] as Map<String, dynamic>);
+  }
+
+  /// خانهٔ مدیر (طرح ۴): سه عدد، مسیر آرد تا نان، کارهای امروز.
+  Future<OwnerHome> ownerHome() async {
+    final body = await _client.getCached('/owner-home');
+
+    return OwnerHome.fromJson(body['data'] as Map<String, dynamic>);
   }
 
   /// When the answer on screen was actually fetched, or null when it is live.
