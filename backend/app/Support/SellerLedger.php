@@ -91,7 +91,11 @@ class SellerLedger
             ->map(fn (SellerSettlementRecord $r) => [
                 'at' => $r->created_at,
                 'kind' => 'payment',
-                'label' => $r->kind === 'loaves' ? ($r->note ?? 'تسویهٔ نانی') : 'تسویهٔ مستقیم',
+                'label' => match ($r->kind) {
+                    'loaves' => $r->note ?? 'تسویهٔ نانی',
+                    'salary' => $r->note ?? 'کسر از حقوق',
+                    default => 'تسویهٔ مستقیم',
+                },
                 'debit' => 0.0,
                 'credit' => round((float) $r->amount, 2),
                 'ref' => null,

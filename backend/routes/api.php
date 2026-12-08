@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\Api\DeliveryController;
 use App\Http\Controllers\Api\AppReleaseController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\AuthController;
@@ -18,6 +17,8 @@ use App\Http\Controllers\Api\ConsignmentFlourController;
 use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\CustomerDebtController;
 use App\Http\Controllers\Api\CustomerInteractionController;
+use App\Http\Controllers\Api\DeliveryController;
+use App\Http\Controllers\Api\DieselTankController;
 use App\Http\Controllers\Api\DoughEntryController;
 use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\FlourAllocationController;
@@ -39,6 +40,7 @@ use App\Http\Controllers\Api\SalaryPaymentRequestController;
 use App\Http\Controllers\Api\SaleController;
 use App\Http\Controllers\Api\SellerAccountController;
 use App\Http\Controllers\Api\SellerCollectionController;
+use App\Http\Controllers\Api\SellerPageController;
 use App\Http\Controllers\Api\SellerPerformanceController;
 use App\Http\Controllers\Api\SellerWarningRuleController;
 use App\Http\Controllers\Api\SettlementRequestController;
@@ -170,6 +172,8 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:view-pending-dough');
         Route::post('/chane-entries', [ChaneEntryController::class, 'store'])
             ->middleware('permission:record-chane');
+        Route::get('/chane-entries/shapers', [ChaneEntryController::class, 'shapers'])
+            ->middleware('permission:record-chane');
         Route::get('/chane-entries/my-history', [ChaneEntryController::class, 'myHistory'])
             ->middleware('permission:view-own-chane-history');
 
@@ -284,6 +288,9 @@ Route::prefix('v1')->group(function () {
             Route::patch('/diesel/quota', [QuotaController::class, 'updateDieselQuota']);
             Route::post('/diesel/deliveries', [QuotaController::class, 'storeDieselDelivery']);
             Route::delete('/diesel/deliveries/{delivery}', [QuotaController::class, 'destroyDieselDelivery']);
+            // «باک گازوئیل»: برآورد سیستم و ثبت سطح واقعی باک.
+            Route::get('/diesel/tank', [DieselTankController::class, 'show']);
+            Route::post('/diesel/tank-readings', [DieselTankController::class, 'store']);
         });
 
         // ثبت و مشاهدهٔ آرد همکار با مجوز اختصاصی هم در دسترس است.
@@ -408,6 +415,8 @@ Route::prefix('v1')->group(function () {
             // it is the same class of question, asked per person.
             Route::get('/reports/sellers', [SellerPerformanceController::class, 'index']);
             Route::get('/reports/sellers/{seller}', [SellerPerformanceController::class, 'show']);
+            // گزارش فروشنده (طرح ۲): یک صفحه برای یک فروشنده.
+            Route::get('/seller-page', [SellerPageController::class, 'show']);
 
             // What each bench got out of a sack, against the formula. Here
             // rather than beside the attendance reports, which a seller can

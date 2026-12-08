@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ChaneEntry;
 use App\Models\DoughEntry;
+use App\Models\User;
 use App\Support\DoughFormula;
 use App\Support\Exclusively;
 use App\Support\ProductionRecorder;
@@ -40,7 +41,16 @@ class ChaneEntryController extends Controller
             // working.
             'trays' => ['nullable', 'array', 'min:1', 'max:200'],
             'trays.*' => ['required', 'integer', 'min:1', 'max:10000'],
+
+            // «چانه‌گیر»: کسی که چانه را گرفت، اگر با ثبت‌کننده فرق دارد.
+            // خالی یعنی همان ثبت‌کننده؛ نسخه‌های قدیمی اپ آن را نمی‌فرستند.
+            'chane_gir_id' => ['nullable', 'integer'],
         ]);
+
+        $chaneGirId = isset($data['chane_gir_id']) ? (int) $data['chane_gir_id'] : null;
+        if ($chaneGirId !== null && ! self::shaperQuery()->whereKey($chaneGirId)->exists()) {
+            return $this->error('چانه‌گیر انتخاب‌شده از کارکنان فعال این نانوایی نیست.', 422);
+        }
 
         // The batch total is the sum of the trays, worked out here rather
         // than trusted from the client, so the count can never disagree
@@ -98,7 +108,7 @@ class ChaneEntryController extends Controller
             fn (DoughEntry $dough) => $dough->status === 'pending'
                 ? null
                 : 'برای این خمیر قبلاً چانه ثبت شده است.',
-            function (DoughEntry $dough) use ($request, $data, $normalWeight, $naninoWeight, $normalCount, $trayCount, $trays) {
+            function (DoughEntry $dough) use ($request, $data, $normalWeight, $naninoWeight, $normalCount, $trayCount, $trays, $chaneGirId) {
                 // A batch yields a known weight of dough and no more.
                 // Without this an over-long count quietly consumes the
                 // next batch's dough — and inside the lock, because it is
@@ -109,7 +119,7 @@ class ChaneEntryController extends Controller
                     throw ValidationException::withMessages(['chane' => [$problem]]);
                 }
 
-                return ProductionRecorder::chane(
+                $entry = ProductionRecorder::chane(
                     dough: $dough,
                     userId: $request->user()->id,
                     normalWeightKg: (float) $normalWeight,
@@ -119,6 +129,12 @@ class ChaneEntryController extends Controller
                     trayCount: $trayCount,
                     trayCounts: $trays,
                 );
+
+                if ($chaneGirId !== null && $chaneGirId !== $request->user()->id) {
+                    $entry->forceFill(['chane_gir_id' => $chaneGirId])->saveQuietly();
+                }
+
+                return $entry;
             },
         );
 
@@ -130,6 +146,33 @@ class ChaneEntryController extends Controller
             'nanino_weight_kg' => round((float) $entry->nanino_weight_kg, 2),
             'derived_from_formula' => true,
         ], 'ثبت چانه انجام شد.', 201);
+    }
+
+    /**
+     * چانه‌گیرهایی که می‌شود هنگام ثبت چانه انتخاب کرد: کارکنان فعال همین
+     * نانوایی با نقش چانه‌گیر، و پیش‌فرض همان کسی که این شخص دفعهٔ قبل
+     * انتخاب کرده بود.
+     */
+    public function shapers(Request $request): JsonResponse
+    {
+        $people = self::shaperQuery()->orderBy('name')->get(['id', 'name']);
+        $last = ChaneEntry::query()
+            ->where('user_id', $request->user()->id)
+            ->whereNotNull('chane_gir_id')
+            ->latest('id')
+            ->value('chane_gir_id');
+
+        return $this->success([
+            'shapers' => $people->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name])->values(),
+            'default_id' => $people->contains('id', $last) ? $last : null,
+            'hint' => 'با این انتخاب، بازده هر چانه‌گیر جدا دیده می‌شود.',
+        ]);
+    }
+
+    private static function shaperQuery()
+    {
+        return User::query()->ofCurrentBakery()->where('is_active', true)
+            ->whereHas('roles', fn ($q) => $q->where('name', 'chane_gir'));
     }
 
     /**

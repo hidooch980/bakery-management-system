@@ -6,6 +6,7 @@ use App\Models\Concerns\BelongsToBakery;
 use App\Models\Concerns\PostsToBankAccount;
 use App\Models\Concerns\RecordsAudit;
 use App\Support\Jalali;
+use App\Support\SellerDebtFromSalary;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Schema;
 
@@ -28,9 +29,13 @@ class SalaryPayment extends Model
         'note',
         'recover_advances',
         'recover_bread',
+        'recover_seller_debt',
+        'seller_debt_deduction',
     ];
 
-    protected $attributes = ['recover_advances' => true, 'recover_bread' => true];
+    // «تسویهٔ بدهی فروشنده از این حقوق» پیش‌فرض خاموش است: تا مدیر خودش روشن
+    // نکند، از حقوق فروشنده چیزی برای بدهی حسابش کم نمی‌شود.
+    protected $attributes = ['recover_advances' => true, 'recover_bread' => true, 'recover_seller_debt' => false];
 
     protected function casts(): array
     {
@@ -45,6 +50,8 @@ class SalaryPayment extends Model
             'net_amount' => 'decimal:2',
             'recover_advances' => 'boolean',
             'recover_bread' => 'boolean',
+            'recover_seller_debt' => 'boolean',
+            'seller_debt_deduction' => 'decimal:2',
         ];
     }
 
@@ -57,12 +64,15 @@ class SalaryPayment extends Model
             // After the advance, out of what the advance left. Money
             // already handed over is recovered before bread is.
             $payment->bread_deduction = $payment->breadToRecover();
+            // آخر از همه، از آنچه مساعده و نان باقی گذاشت: بدهی حساب فروشنده.
+            $payment->seller_debt_deduction = SellerDebtFromSalary::toRecover($payment);
 
             $payment->net_amount = (float) $payment->base_amount
                 + (float) $payment->bonus
                 - (float) $payment->deduction
                 - (float) $payment->advance_deduction
-                - (float) $payment->bread_deduction;
+                - (float) $payment->bread_deduction
+                - (float) $payment->seller_debt_deduction;
 
             $payment->period_label ??= Jalali::monthLabel($payment->period_start) ?? '';
         });
@@ -72,6 +82,7 @@ class SalaryPayment extends Model
         static::saved(function (self $payment) {
             $payment->applyAdvanceRecovery();
             $payment->applyBreadRecovery();
+            SellerDebtFromSalary::apply($payment);
             $payment->claimAdjustments();
             $payment->answerRequests();
         });
@@ -84,6 +95,7 @@ class SalaryPayment extends Model
         // and no foreign key can do that.
         static::deleting(function (self $payment) {
             $payment->reopenRequests();
+            SellerDebtFromSalary::release($payment);
         });
 
         static::deleted(function (self $payment) {

@@ -12,6 +12,7 @@ use App\Support\AppCalendar;
 use App\Support\AuditReason;
 use App\Support\Money;
 use App\Support\SameBakery;
+use App\Support\SellerDebtFromSalary;
 use App\Traits\ApiResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +38,8 @@ class StaffAccountController extends Controller
             'summary' => [
                 'advance_outstanding' => Money::convert(StaffAdvance::outstandingFor($person->id)),
                 'bread_outstanding' => Money::convert(Sale::staffBreadOutstandingFor($person->id)),
+                'seller_debt_outstanding' => Money::convert(SellerDebtFromSalary::isSeller($person)
+                    ? SellerDebtFromSalary::outstandingFor($person) : 0),
                 'unpaid' => Money::format(SalaryPayment::where('user_id', $person->id)->unpaid()->sum('net_amount')),
                 'advances' => Money::format(StaffAdvance::outstandingFor($person->id)),
                 'bread' => Money::format(Sale::staffBreadOutstandingFor($person->id)),

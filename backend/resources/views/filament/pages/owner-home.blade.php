@@ -61,6 +61,16 @@
         .oh-btn.solid { background: rgb(var(--warning-600)); border-color: rgb(var(--warning-600)); color: #fff; }
         .dark .oh-btn { background: transparent; }
         .oh-empty { color: rgb(var(--gray-500)); padding: 1rem .2rem; }
+        .oh-settle { display: flex; align-items: center; gap: 1rem; margin-top: 1.4rem; border-radius: 1rem; padding: 1rem 1.3rem;
+            background: rgb(var(--warning-50)); border: 1px solid rgb(var(--warning-300)); }
+        .dark .oh-settle { background: rgb(var(--gray-900)); }
+        .oh-settle .tx { flex: 1; }
+        .oh-settle .k { color: rgb(var(--warning-700)); font-size: .82rem; font-weight: 700; }
+        .oh-settle .n { font-weight: 800; font-size: 1.1rem; margin-top: .25rem; }
+        .oh-settle .n small { color: rgb(var(--gray-500)); font-weight: 500; font-size: .82rem; margin-inline-start: .5rem; }
+        .oh-settle .amt { font-size: 1.5rem; font-weight: 800; white-space: nowrap; }
+        .oh-settle .amt small { font-size: .82rem; font-weight: 500; color: rgb(var(--gray-500)); margin-inline-start: .3rem; }
+        .oh-settle .acts { display: flex; gap: .5rem; }
     </style>
 
     <div class="oh">
@@ -68,6 +78,22 @@
             <h1>{{ $home['title'] }}</h1>
             <span class="d">{{ $home['today_label'] }}، {{ $home['date'] }}</span>
         </div>
+
+        @if ($home['settlement'] ?? null)
+            @php($st = $home['settlement'])
+            <div class="oh-settle" data-settlement="{{ $st['id'] }}">
+                <span class="oh-dot"></span>
+                <div class="tx">
+                    <div class="k">درخواست تسویهٔ فروشنده · {{ $st['time_label'] }}@if ($st['others'] > 0) · و {{ \App\Support\Reports\Fa::digits($st['others']) }} درخواست دیگر @endif</div>
+                    <div class="n">{{ $st['seller'] }}<small>{{ $st['kind_label'] }}</small></div>
+                </div>
+                <div class="amt">{{ $st['value'] }}<small>{{ $st['unit'] }}</small></div>
+                <div class="acts">
+                    {{ ($this->confirmSettlementAction)(['id' => $st['id']]) }}
+                    {{ ($this->rejectSettlementAction)(['id' => $st['id']]) }}
+                </div>
+            </div>
+        @endif
 
         <div class="oh-stats">
             @foreach ($home['figures'] as $f)
@@ -95,7 +121,7 @@
                     </div>
                 @endif
                 @if ($home['path']['trend'])
-                    <div class="oh-trend">{{ $home['path']['trend']['text'] }}</div>
+                    <div class="oh-trend">{{ implode(' · ', $home['path']['trend']['lines'] ?? [$home['path']['trend']['text']]) }}</div>
                 @endif
             </section>
 

@@ -251,6 +251,7 @@ class SellerAccountController extends Controller
             fn (SellerSettlementRecord $r) => match (true) {
                 $r->is_reversed => 'این تسویه قبلاً اصلاح شده است.',
                 in_array($r->kind, SellerLedger::NOT_MONEY, true) => 'این ردیف فقط برای ثبت سابقه است و پولی جابه‌جا نکرده است.',
+                $r->kind === 'salary' => 'این مبلغ از حقوق کم شده؛ برای برگرداندن، فیش حقوق را اصلاح کنید.',
                 default => null,
             },
             fn (SellerSettlementRecord $r) => SellerSettlement::reverse(

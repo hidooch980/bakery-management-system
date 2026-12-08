@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'complete_delivery_sheet.dart';
+import 'diesel_tank_screen.dart';
+import '../../services/api_client.dart';
 import '../../models/owner_home.dart';
 import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
@@ -32,7 +34,9 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
     _home = widget.api.ownerHome();
   }
 
-  void _reload() => setState(() => _home = widget.api.ownerHome());
+  void _reload() => setState(() {
+        _home = widget.api.ownerHome();
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -50,14 +54,60 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
             ]);
           }
           return OwnerHomeView(
-              home: snapshot.data!, onTask: (t) => _open(context, t));
+              home: snapshot.data!,
+              onTask: (t) => _open(context, t),
+              onConfirm: (s) => _confirm(context, s),
+              onReject: (s) => _reject(context, s));
         },
       ),
     );
   }
 
+  /// مرحلهٔ تأیید (یک بار پرسیده می‌شود)؛ پول همان مسیر قبلی را می‌رود.
+  Future<void> _confirm(BuildContext context, OwnerSettlement s) async {
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => SettlementConfirmSheet(settlement: s),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      await widget.api.confirmSettlement(s.id);
+      if (!context.mounted) return;
+      showMessage(context, 'تسویه تأیید شد.');
+    } on ApiException catch (e) {
+      if (context.mounted) showMessage(context, e.message, isError: true);
+    }
+    if (mounted) _reload();
+  }
+
+  /// رد فقط با دلیل؛ فروشنده دلیل را می‌بیند.
+  Future<void> _reject(BuildContext context, OwnerSettlement s) async {
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => SettlementRejectDialog(settlement: s),
+    );
+    if (reason == null || !context.mounted) return;
+    try {
+      await widget.api.rejectSettlement(s.id, reason);
+      if (!context.mounted) return;
+      showMessage(context, 'درخواست رد شد.');
+    } on ApiException catch (e) {
+      if (context.mounted) showMessage(context, e.message, isError: true);
+    }
+    if (mounted) _reload();
+  }
+
   /// هر دکمه صفحهٔ موجودِ همان کار را باز می‌کند؛ گزارش تازه‌ای ساخته نمی‌شود.
   Future<void> _open(BuildContext context, OwnerTask task) async {
+    // برآورد منفی باک: فرم ثبت سطح واقعی.
+    if (task.target.type == 'tank') {
+      await Navigator.of(context).push(MaterialPageRoute<bool>(
+          builder: (_) => DieselTankScreen(api: widget.api)));
+      if (mounted) _reload();
+      return;
+    }
     // تحویل باری که فروشنده بی‌قیمت ثبت کرده: همان برگهٔ تکمیل قیمت.
     if (task.target.type == 'deliveries') {
       if (await CompleteDeliverySheet.open(context, widget.api) && mounted) {
@@ -80,10 +130,17 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
 
 /// نمای خانهٔ مدیر، جدا از بارگیری تا آزمون و پیش‌نمایش بتوانند بکشندش.
 class OwnerHomeView extends StatelessWidget {
-  const OwnerHomeView({super.key, required this.home, required this.onTask});
+  const OwnerHomeView(
+      {super.key,
+      required this.home,
+      required this.onTask,
+      this.onConfirm,
+      this.onReject});
 
   final OwnerHome home;
   final void Function(OwnerTask task) onTask;
+  final void Function(OwnerSettlement s)? onConfirm;
+  final void Function(OwnerSettlement s)? onReject;
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +164,13 @@ class OwnerHomeView extends StatelessWidget {
                       style:
                           theme.textTheme.bodyMedium?.copyWith(color: muted))),
             ]),
+        if (home.settlement != null) ...[
+          const SizedBox(height: 14),
+          _SettlementCard(
+              settlement: home.settlement!,
+              onConfirm: () => onConfirm?.call(home.settlement!),
+              onReject: () => onReject?.call(home.settlement!)),
+        ],
         const SizedBox(height: 14),
         _Figures(home: home),
         const SizedBox(height: 14),
@@ -198,9 +262,16 @@ class _PathCard extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('از آرد تا نان',
-              style: theme.textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w800)),
+          Row(children: [
+            Expanded(
+              child: Text('از آرد تا نان',
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w800)),
+            ),
+            if (path.date != null)
+              Text(path.date!,
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+          ]),
           const SizedBox(height: 6),
           Text.rich(
             key: const ValueKey('owner-sentence'),
@@ -236,7 +307,17 @@ class _PathCard extends StatelessWidget {
                   ],
                 ])),
           ],
-          if (path.trend != null) ...[
+          if (path.trendLines.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            for (final line in path.trendLines)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text(line,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: muted, height: 1.8)),
+              ),
+          ] else if (path.trend != null) ...[
             const SizedBox(height: 12),
             Text(path.trend!,
                 textAlign: TextAlign.center,
@@ -359,6 +440,254 @@ class _TaskRow extends StatelessWidget {
                   child: Text(task.action)),
         ]),
       ),
+    );
+  }
+}
+
+const _settleGreen = Color(0xFF1E7F43);
+
+/// کارت درخواست تسویه، بالای خانه. مبلغ فقط همین‌جا می‌آید.
+class _SettlementCard extends StatelessWidget {
+  const _SettlementCard(
+      {required this.settlement,
+      required this.onConfirm,
+      required this.onReject});
+
+  final OwnerSettlement settlement;
+  final VoidCallback onConfirm;
+  final VoidCallback onReject;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final dark = theme.brightness == Brightness.dark;
+    final s = settlement;
+    return Container(
+      key: const ValueKey('settlement-card'),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      decoration: BoxDecoration(
+        color: dark ? const Color(0x22F5C518) : const Color(0xFFFFFBEA),
+        borderRadius: BorderRadius.circular(Corner.card),
+        border: Border.all(color: const Color(0xFFF2D27A)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Container(
+              width: 8,
+              height: 8,
+              decoration: const BoxDecoration(
+                  color: AppColors.warning, shape: BoxShape.circle)),
+          const SizedBox(width: 6),
+          Expanded(
+              child: Text(
+                  s.others > 0
+                      ? 'درخواست تسویهٔ فروشنده (${persianDigits('${s.others}')} درخواست دیگر)'
+                      : 'درخواست تسویهٔ فروشنده',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.attention,
+                      fontWeight: FontWeight.w800))),
+          Text(s.timeLabel,
+              style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+        ]),
+        const SizedBox(height: 10),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(s.seller,
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Text(s.kindLabel,
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+            ]),
+          ),
+          Text(s.value,
+              style: theme.textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w900)),
+          const SizedBox(width: 6),
+          Text(s.unit,
+              style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+        ]),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            flex: 3,
+            child: FilledButton(
+              key: const ValueKey('settlement-confirm'),
+              style: FilledButton.styleFrom(
+                  backgroundColor: _settleGreen,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(46)),
+              onPressed: onConfirm,
+              child: const Text('تأیید تسویه'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: OutlinedButton(
+              key: const ValueKey('settlement-reject'),
+              style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.danger,
+                  side: const BorderSide(color: Color(0xFFF1C4BF)),
+                  minimumSize: const Size.fromHeight(46)),
+              onPressed: onReject,
+              child: const Text('رد'),
+            ),
+          ),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// «تأیید تسویهٔ …»: مبلغ دریافتی، نقد و کارتخوان، بدهی بعد از تأیید.
+class SettlementConfirmSheet extends StatelessWidget {
+  const SettlementConfirmSheet({super.key, required this.settlement});
+
+  final OwnerSettlement settlement;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = settlement;
+    Widget row(String label, String value, {bool big = false}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(children: [
+            Expanded(
+                child: Text(label,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant))),
+            Text(value,
+                style: (big
+                        ? theme.textTheme.titleLarge
+                        : theme.textTheme.titleSmall)
+                    ?.copyWith(fontWeight: FontWeight.w800)),
+          ]),
+        );
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('تأیید تسویهٔ ${s.seller}',
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            row('مبلغ دریافتی', '${s.value} ${s.unit}', big: true),
+            const Divider(height: 1),
+            row('تحویل نقدی', s.paidCash ?? '—'),
+            const Divider(height: 1),
+            row('کارتخوان', s.paidCard ?? '—'),
+            const Divider(height: 1),
+            row('بدهی فروشنده بعد از تأیید', s.balanceAfter),
+            if (s.note != null && s.note!.isNotEmpty) ...[
+              const Divider(height: 1),
+              row('توضیح فروشنده', s.note!),
+            ],
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF8F1),
+                borderRadius: BorderRadius.circular(Corner.control),
+              ),
+              child: Text(s.confirmText,
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: const Color(0xFF1E5A35), height: 1.8)),
+            ),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(
+                flex: 3,
+                child: FilledButton(
+                  key: const ValueKey('settlement-sheet-confirm'),
+                  style: FilledButton.styleFrom(
+                      backgroundColor: _settleGreen,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(48)),
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('تأیید تسویه'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                      backgroundColor:
+                          theme.colorScheme.surfaceContainerHighest),
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('انصراف'),
+                ),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// رد درخواست تسویه؛ بدون دلیل دکمهٔ رد خاموش است.
+class SettlementRejectDialog extends StatefulWidget {
+  const SettlementRejectDialog({super.key, required this.settlement});
+
+  final OwnerSettlement settlement;
+
+  @override
+  State<SettlementRejectDialog> createState() => _SettlementRejectDialogState();
+}
+
+class _SettlementRejectDialogState extends State<SettlementRejectDialog> {
+  final _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.settlement;
+    final ready = _reason.text.trim().isNotEmpty;
+    return AlertDialog(
+      title: Text('رد تسویهٔ ${s.seller}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('${s.value} ${s.unit} — ${s.kindLabel}'),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('settlement-reason'),
+            controller: _reason,
+            autofocus: true,
+            maxLines: 2,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              labelText: 'دلیل رد',
+              helperText: 'فروشنده این دلیل را می‌بیند.',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('انصراف')),
+        FilledButton(
+          key: const ValueKey('settlement-reject-send'),
+          style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+          onPressed:
+              ready ? () => Navigator.pop(context, _reason.text.trim()) : null,
+          child: const Text('رد درخواست'),
+        ),
+      ],
     );
   }
 }

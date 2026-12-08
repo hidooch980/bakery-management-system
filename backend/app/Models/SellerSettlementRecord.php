@@ -32,6 +32,7 @@ class SellerSettlementRecord extends Model
         'user_id',
         'settled_by',
         'settlement_request_id',
+        'salary_payment_id',
         'kind',
         'paid_cash',
         'paid_card',
@@ -102,10 +103,13 @@ class SellerSettlementRecord extends Model
                 'correction' => 'اصلاح حساب',
                 'backfill' => 'سابقهٔ تسویه',
                 'loaves' => 'تسویهٔ نانی',
+                'salary' => 'کسر از حقوق',
                 default => $this->is_settlement ? 'تسویه' : 'پرداخت',
             },
             // Bookkeeping rows moved no money, so there is nothing to undo.
-            'can_reverse' => ! $this->is_reversed && ! in_array($this->kind, SellerLedger::NOT_MONEY, true),
+            // کسر از حقوق فقط با اصلاح یا حذف خودِ فیش برمی‌گردد.
+            'can_reverse' => ! $this->is_reversed && ! in_array($this->kind, SellerLedger::NOT_MONEY, true)
+                && $this->kind !== 'salary',
             'seller_name' => $this->seller?->name,
             'settled_by_name' => $this->settledBy?->name,
             'amount' => Money::convert((float) $this->amount),

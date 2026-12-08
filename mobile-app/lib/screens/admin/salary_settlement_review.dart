@@ -14,19 +14,30 @@ class SalarySettlement {
     required this.breadOwed,
     required this.recoverAdvances,
     required this.recoverBread,
+    this.sellerDebtOwed = 0,
+    this.recoverSellerDebt = false,
   });
 
   final double base, bonus, deduction, advanceOwed, breadOwed;
   final bool recoverAdvances, recoverBread;
+
+  /// «تسویهٔ بدهی فروشنده از این حقوق»: فقط فروشنده، پیش‌فرض خاموش؛ بعد از
+  /// مساعده و نان، از آنچه ماند — پس خالص هیچ‌وقت منفی نمی‌شود.
+  final double sellerDebtOwed;
+  final bool recoverSellerDebt;
 
   double get gross => base + bonus - deduction;
   double get advance =>
       recoverAdvances ? math.min(advanceOwed, math.max(0.0, gross)) : 0;
   double get bread =>
       recoverBread ? math.min(breadOwed, math.max(0.0, gross - advance)) : 0;
-  double get net => gross - advance - bread;
+  double get sellerDebt => recoverSellerDebt
+      ? math.min(sellerDebtOwed, math.max(0.0, gross - advance - bread))
+      : 0;
+  double get net => gross - advance - bread - sellerDebt;
   double get advanceRemaining => advanceOwed - advance;
   double get breadRemaining => breadOwed - bread;
+  double get sellerDebtRemaining => sellerDebtOwed - sellerDebt;
 }
 
 /// این صفحه فقط تأیید مدیر را می‌گیرد و هیچ پرداختی ثبت نمی‌کند.
@@ -64,11 +75,15 @@ class SalarySettlementReview extends StatelessWidget {
             _line('کسورات دستی', -s.deduction),
             _line('کسر علی‌الحساب', -s.advance),
             _line('کسر بدهی نان منزل', -s.bread),
+            if (s.recoverSellerDebt)
+              _line('تسویهٔ بدهی فروشنده', -s.sellerDebt),
             const Divider(),
             _line('خالص قابل پرداخت', s.net, strong: true),
             const Divider(),
             _line('مانده علی‌الحساب پس از تسویه', s.advanceRemaining),
             _line('مانده بدهی نان پس از تسویه', s.breadRemaining),
+            if (s.recoverSellerDebt)
+              _line('بدهی فروشنده برای حقوق بعد', s.sellerDebtRemaining),
             if (note != null) Text('توضیح: $note'),
             const SizedBox(height: 12),
             const Text(

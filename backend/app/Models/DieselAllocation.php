@@ -249,7 +249,15 @@ class DieselAllocation extends Model
      */
     public function getInTankLitresAttribute(): float
     {
-        [$from] = $this->quotaRange();
+        [$from, $to] = $this->quotaRange();
+
+        // اگر در همین دوره سطح واقعی باک ثبت شده، برآورد از همان اندازه‌گیری است.
+        $end = now()->lt($to) ? now() : $to->copy()->endOfDay();
+        $reading = DieselLedger::lastReading($end->copy()->addSecond());
+        if ($reading && $reading->measured_at->gte($from)) {
+            return DieselLedger::tankAt($end);
+        }
+
         $opening = DieselLedger::tankOpening($from)['litres'];
 
         return round($opening + $this->delivered_litres - $this->consumed_litres, 2);

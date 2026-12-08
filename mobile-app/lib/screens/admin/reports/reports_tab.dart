@@ -4,6 +4,7 @@ import '../../../services/api_client.dart';
 import '../../../services/bakery_api.dart';
 import '../../../utils/json.dart';
 import '../../../widgets/common.dart';
+import '../seller_page_screen.dart';
 import 'report_doc_screen.dart';
 
 /// تب «گزارش‌ها»: همان گزارش‌های پنل، هرکدام با دورهٔ مشترک و خروجی.
@@ -52,6 +53,21 @@ class _ReportsTabState extends State<ReportsTab> {
         return ListView(
           padding: const EdgeInsets.all(12),
           children: [
+            // گزارش فروشنده (طرح ۲): یک صفحه برای هر فروشنده.
+            Card(
+              key: const ValueKey('report-seller-page'),
+              child: ListTile(
+                leading: const Icon(Icons.person_pin_rounded),
+                title: const Text('فروشنده'),
+                subtitle: const Text('مانده، کسری و روزهای اخیر هر فروشنده'),
+                trailing: const Icon(Icons.chevron_left_rounded),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                      builder: (_) => SellerPageScreen(api: widget.api)),
+                ),
+              ),
+            ),
             for (final r in reports)
               Card(
                 child: ListTile(

@@ -11,6 +11,9 @@ class Employee {
     this.advanceOutstandingFormatted = '',
     this.breadOutstanding = 0,
     this.breadOutstandingFormatted = '',
+    this.isSeller = false,
+    this.sellerDebtOutstanding = 0,
+    this.sellerDebtOutstandingFormatted = '',
     this.suggestedBankAccountId,
     this.suggestedBonus = 0,
     this.suggestedBonusFormatted = '',
@@ -47,6 +50,13 @@ class Employee {
   final double breadOutstanding;
   final String breadOutstandingFormatted;
 
+  /// فقط فروشنده گزینهٔ «تسویهٔ بدهی فروشنده از این حقوق» را می‌بیند.
+  final bool isSeller;
+
+  /// ماندهٔ حساب فروشنده (بدهی نقد و کسری)، به واحد نمایش.
+  final double sellerDebtOutstanding;
+  final String sellerDebtOutstandingFormatted;
+
   /// The account this person's money last came out of, so the sheet opens
   /// on an answer rather than a question. A wage paid from no account
   /// records the cost and moves nothing.
@@ -67,6 +77,8 @@ class Employee {
 
   bool get owesBread => breadOutstanding > 0;
 
+  bool get owesSellerDebt => isSeller && sellerDebtOutstanding > 0;
+
   /// Whether this person has asked to be paid, and how long ago. The shop
   /// went three weeks without writing a payslip and nobody had a way to say
   /// so except in person.
@@ -84,6 +96,10 @@ class Employee {
         advanceOutstandingFormatted: '${json['advance_outstanding_formatted'] ?? ''}',
         breadOutstanding: _double(json['bread_outstanding']),
         breadOutstandingFormatted: '${json['bread_outstanding_formatted'] ?? ''}',
+        isSeller: json['is_seller'] == true,
+        sellerDebtOutstanding: _double(json['seller_debt_outstanding']),
+        sellerDebtOutstandingFormatted:
+            '${json['seller_debt_outstanding_formatted'] ?? ''}',
         suggestedBankAccountId: (json['suggested_bank_account_id'] as num?)?.toInt(),
         suggestedBonus: _double(json['suggested_bonus']),
         suggestedBonusFormatted: '${json['suggested_bonus_formatted'] ?? ''}',

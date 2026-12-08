@@ -17,6 +17,7 @@ use App\Models\Sale;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * The single place that decides what counts as income and what counts as a
@@ -101,9 +102,13 @@ class Ledger
      */
     public static function paidSalaries(Carbon $from, Carbon $to): float
     {
-        return round((float) SalaryPayment::paid()->whereBetween('paid_on', [
+        // بدهی فروشنده که از حقوق کم شد هزینهٔ حقوق را کم نمی‌کند: آن پول
+        // بدهی حساب فروشنده بود که پرداخت شد، نه حقوقی که داده نشد.
+        $paid = SalaryPayment::paid()->whereBetween('paid_on', [
             $from->toDateString(), $to->toDateString(),
-        ])->sum('net_amount'), 2);
+        ]);
+
+        return round((float) (clone $paid)->sum('net_amount') + self::sellerDebtWithheld(clone $paid), 2);
     }
 
     /**
@@ -470,8 +475,18 @@ class Ledger
 
         $expense = (float) Expense::whereDate('spent_on', $date)->where('category', '!=', Expense::OWNER_DRAWING)->sum('amount')
             + (float) SalaryPayment::paid()->whereDate('paid_on', $date)->sum('net_amount')
+            + self::sellerDebtWithheld(SalaryPayment::paid()->whereDate('paid_on', $date))
             + (float) Purchase::whereDate('purchased_on', $date)->sum('amount');
 
         return [round($income, 2), round($expense, 2)];
+    }
+
+    /** بدهی فروشنده که از فیش‌ها کم شده؛ پیش از نصب ستون، صفر. */
+    private static function sellerDebtWithheld($query): float
+    {
+        static $has = null;
+        $has ??= Schema::hasColumn('salary_payments', 'seller_debt_deduction');
+
+        return $has ? (float) $query->sum('seller_debt_deduction') : 0.0;
     }
 }

@@ -83,6 +83,9 @@ class StockCountBook {
     required this.counts,
     this.lastCountedAt,
     this.daysSinceCount,
+    this.last,
+    this.historyNote,
+    this.waste,
   });
 
   final String itemName;
@@ -99,6 +102,15 @@ class StockCountBook {
   final List<StockCount> counts;
   final String? lastCountedAt;
   final int? daysSinceCount;
+
+  /// آخرین شمارش با اختلافش به کیسه: date، counted، expected، difference، tone.
+  final Map<String, dynamic>? last;
+
+  /// «از ۶ شمارش، ۵ تا با سیستم فرق داشته. …»
+  final String? historyNote;
+
+  /// فقط آرد: ضایعات ثبت‌شدهٔ این ماه و یادآوری اگر هرگز ثبت نشده.
+  final Map<String, dynamic>? waste;
 
   bool get neverCounted => lastCountedAt == null;
 
@@ -123,6 +135,13 @@ class StockCountBook {
           ? json['last_counted_at'] as String
           : null,
       daysSinceCount: (json['days_since_count'] as num?)?.toInt(),
+      last: json['last'] is Map
+          ? (json['last'] as Map).cast<String, dynamic>()
+          : null,
+      historyNote: json['history_note'] as String?,
+      waste: json['waste'] is Map
+          ? (json['waste'] as Map).cast<String, dynamic>()
+          : null,
       counts: [
         for (final row in (json['counts'] as List?) ?? const [])
           if (row is Map<String, dynamic>) StockCount.fromJson(row),

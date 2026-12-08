@@ -101,7 +101,8 @@ class _PayrollSectionState extends State<PayrollSection> {
   }
 
   /// پرونده تازه هم بدهی‌ها را می‌دهد و هم فیشی را که دستگاه دیگری ثبت کرده است.
-  Future<({double advance, double bread, String currency})> _freshAccount(
+  Future<({double advance, double bread, double sellerDebt, String currency})>
+      _freshAccount(
       int personId, String period) async {
     final data = await widget.api.staffAccount(personId);
     final summary = data['summary'];
@@ -128,6 +129,10 @@ class _PayrollSectionState extends State<PayrollSection> {
     return (
       advance: amount('advance_outstanding'),
       bread: amount('bread_outstanding'),
+      // سرور قدیمی این را نمی‌فرستد؛ آن‌وقت گزینه‌ای هم برای کسرش نیست.
+      sellerDebt: summary.containsKey('seller_debt_outstanding')
+          ? amount('seller_debt_outstanding')
+          : 0.0,
       currency: data['currency_label'] as String
     );
   }
@@ -163,7 +168,9 @@ class _PayrollSectionState extends State<PayrollSection> {
             advanceOwed: before.advance,
             breadOwed: before.bread,
             recoverAdvances: result.recoverAdvances,
-            recoverBread: result.recoverBread),
+            recoverBread: result.recoverBread,
+            sellerDebtOwed: before.sellerDebt,
+            recoverSellerDebt: result.recoverSellerDebt),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -178,7 +185,8 @@ class _PayrollSectionState extends State<PayrollSection> {
     // بعداً عدد دیگری بزند، کار دیگری است و نام دیگری می‌گیرد.
     final intent = 'salary-${person.id}-$period'
         '-${result.base}-${result.bonus}-${result.deduction}'
-        '-${result.recoverAdvances}-${result.recoverBread}-${result.accountId}';
+        '-${result.recoverAdvances}-${result.recoverBread}'
+        '-${result.recoverSellerDebt}-${result.accountId}';
 
     try {
       await widget.api.recordSalary(
@@ -189,6 +197,7 @@ class _PayrollSectionState extends State<PayrollSection> {
         deduction: result.deduction,
         recoverAdvances: result.recoverAdvances,
         recoverBread: result.recoverBread,
+        recoverSellerDebt: result.recoverSellerDebt,
         attemptKey: _writes.nameFor(intent),
         paidOn: JalaliFormat.date(DateTime.now()),
         bankAccountId: result.accountId,
@@ -405,6 +414,7 @@ typedef _PayInput = ({
   double deduction,
   bool recoverAdvances,
   bool recoverBread,
+  bool recoverSellerDebt,
   int? accountId,
   String? note,
 });
@@ -422,6 +432,9 @@ class _PaySheet extends StatefulWidget {
 class _PaySheetState extends State<_PaySheet> {
   bool _recoverAdvances = true;
   bool _recoverBread = true;
+
+  /// همیشه خاموش شروع می‌شود؛ فقط مدیر برای همین فیش روشنش می‌کند.
+  bool _recoverSellerDebt = false;
   late final TextEditingController _base;
   late final TextEditingController _bonus;
   late final TextEditingController _deduction;
@@ -477,12 +490,17 @@ class _PaySheetState extends State<_PaySheet> {
       advanceOwed: widget.person.advanceOutstanding,
       breadOwed: widget.person.breadOutstanding,
       recoverAdvances: _recoverAdvances,
-      recoverBread: _recoverBread);
+      recoverBread: _recoverBread,
+      sellerDebtOwed: widget.person.sellerDebtOutstanding,
+      recoverSellerDebt: _recoverSellerDebt && widget.person.isSeller);
 
   double get _gross => _settlement.gross;
   double get _advance => _settlement.advance;
   double get _bread => _settlement.bread;
   double get _net => _settlement.net;
+  double get _sellerDebt => _settlement.sellerDebt;
+  double get _sellerDebtLeft =>
+      _recoverSellerDebt ? _settlement.sellerDebtRemaining : 0;
 
   bool get _carriesOver =>
       (widget.person.advanceOutstanding - _advance) +
@@ -536,6 +554,17 @@ class _PaySheetState extends State<_PaySheet> {
                   value: _recoverBread,
                   onChanged: (value) =>
                       setState(() => _recoverBread = value ?? false),
+                ),
+              if (widget.person.owesSellerDebt)
+                CheckboxListTile(
+                  key: const ValueKey('recover-seller-debt'),
+                  title: const Text('تسویهٔ بدهی فروشنده از این حقوق'),
+                  subtitle: Text(
+                      'ماندهٔ حساب ${widget.person.sellerDebtOutstandingFormatted}'
+                      ' — بعد از کسر مساعده'),
+                  value: _recoverSellerDebt,
+                  onChanged: (value) =>
+                      setState(() => _recoverSellerDebt = value ?? false),
                 ),
               if (widget.person.hasAdjustments) ...[
                 const SizedBox(height: Gap.tight),
@@ -612,6 +641,14 @@ class _PaySheetState extends State<_PaySheet> {
                           color: AppColors.moneyOut,
                         ),
                       ],
+                      if (_sellerDebt > 0) ...[
+                        const SizedBox(height: Gap.tight),
+                        _SumLine(
+                          label: 'تسویهٔ بدهی فروشنده',
+                          amount: -_sellerDebt,
+                          color: AppColors.moneyOut,
+                        ),
+                      ],
                       const Divider(height: 20),
                     ],
                     _SumLine(label: 'خالص پرداختی', amount: _net, strong: true),
@@ -636,6 +673,16 @@ class _PaySheetState extends State<_PaySheet> {
                   ],
                 ),
               ],
+              if (_sellerDebtLeft > 0) ...[
+                const SizedBox(height: Gap.item),
+                Text(
+                  key: const ValueKey('seller-debt-left'),
+                  'بیشتر از باقی‌ماندهٔ حقوق کم نمی‌شود. '
+                  '${persianDigits(MoneyFormat.plain(_sellerDebtLeft))} از بدهی فروشنده برای حقوق بعد می‌ماند.',
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: AppColors.attention),
+                ),
+              ],
               const SizedBox(height: 20),
               FilledButton.icon(
                 onPressed: _gross <= 0
@@ -646,6 +693,8 @@ class _PaySheetState extends State<_PaySheet> {
                           deduction: _read(_deduction),
                           recoverAdvances: _recoverAdvances,
                           recoverBread: _recoverBread,
+                          recoverSellerDebt:
+                              _recoverSellerDebt && widget.person.isSeller,
                           accountId: _accountId,
                           note: _note.text.trim().isEmpty
                               ? null

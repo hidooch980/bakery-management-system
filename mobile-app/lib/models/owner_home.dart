@@ -11,6 +11,7 @@ class OwnerHome {
     required this.tasks,
     required this.emptyTasks,
     required this.currency,
+    this.settlement,
   });
 
   final String title;
@@ -21,6 +22,9 @@ class OwnerHome {
   final List<OwnerTask> tasks;
   final String emptyTasks;
   final Currency currency;
+
+  /// درخواست تسویهٔ منتظر فروشنده، بالای خانه؛ وقتی نیست، null.
+  final OwnerSettlement? settlement;
 
   factory OwnerHome.fromJson(Map<String, dynamic> json) => OwnerHome(
         title: json['title'] as String? ?? 'خانه مدیر',
@@ -38,6 +42,60 @@ class OwnerHome {
         ].take(3).toList(),
         emptyTasks: json['empty_tasks'] as String? ?? 'امروز کاری لازم نیست',
         currency: Currency.fromApi(json['currency'] as String?),
+        settlement: json['settlement'] is Map
+            ? OwnerSettlement.fromJson(
+                (json['settlement'] as Map).cast<String, dynamic>())
+            : null,
+      );
+}
+
+/// یک درخواست تسویه: نام فروشنده، مبلغ و راه تحویل. تأیید و رد همان
+/// مسیرهای قبلی‌اند؛ اینجا فقط کارت و مرحلهٔ تأیید است.
+class OwnerSettlement {
+  const OwnerSettlement({
+    required this.id,
+    required this.seller,
+    required this.kindLabel,
+    required this.value,
+    required this.unit,
+    required this.timeLabel,
+    this.paidCash,
+    this.paidCard,
+    required this.balanceAfter,
+    this.note,
+    this.others = 0,
+    required this.confirmText,
+  });
+
+  final int id;
+  final String seller;
+  final String kindLabel;
+
+  /// مبلغ با رقم فارسی، به واحد نانوایی ([unit]).
+  final String value;
+  final String unit;
+  final String timeLabel;
+  final String? paidCash;
+  final String? paidCard;
+  final String balanceAfter;
+  final String? note;
+  final int others;
+  final String confirmText;
+
+  factory OwnerSettlement.fromJson(Map<String, dynamic> json) =>
+      OwnerSettlement(
+        id: (json['id'] as num).toInt(),
+        seller: json['seller'] as String? ?? '',
+        kindLabel: json['kind_label'] as String? ?? '',
+        value: json['value'] as String? ?? '',
+        unit: json['unit'] as String? ?? '',
+        timeLabel: json['time_label'] as String? ?? '',
+        paidCash: json['paid_cash'] as String?,
+        paidCard: json['paid_card'] as String?,
+        balanceAfter: json['balance_after'] as String? ?? '',
+        note: json['note'] as String?,
+        others: (json['others'] as num?)?.toInt() ?? 0,
+        confirmText: json['confirm_text'] as String? ?? '',
       );
 }
 
@@ -99,19 +157,28 @@ class PathStep {
 class OwnerPath {
   const OwnerPath(
       {required this.hasData,
+      this.date,
       required this.sentence,
       required this.steps,
-      this.trend});
+      this.trend,
+      this.trendLines = const []});
 
   final bool hasData;
+
+  /// روزی که مسیر نشان می‌دهد؛ بعد از تعطیلی، آخرین روز کاری.
+  final String? date;
   final List<SentencePart> sentence;
   final List<PathStep> steps;
   final String? trend;
+
+  /// «بازده ماهانه: …» و «کسری روزانه: …»، هر کدام یک خط.
+  final List<String> trendLines;
 
   factory OwnerPath.fromJson(Map<String, dynamic> json) {
     final sentence = (json['sentence'] as Map?)?.cast<String, dynamic>();
     return OwnerPath(
       hasData: json['has_data'] as bool? ?? false,
+      date: json['date'] as String?,
       sentence: [
         for (final p in (sentence?['parts'] as List? ?? const []))
           SentencePart(
@@ -122,6 +189,10 @@ class OwnerPath {
           PathStep.fromJson(s as Map<String, dynamic>)
       ],
       trend: (json['trend'] as Map?)?['text'] as String?,
+      trendLines: [
+        for (final l in ((json['trend'] as Map?)?['lines'] as List? ?? const []))
+          if (l is String) l
+      ],
     );
   }
 }

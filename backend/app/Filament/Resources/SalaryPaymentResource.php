@@ -12,6 +12,7 @@ use App\Models\StaffAdvance;
 use App\Models\User;
 use App\Support\Jalali;
 use App\Support\Money;
+use App\Support\SellerDebtFromSalary;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
@@ -97,6 +98,23 @@ class SalaryPaymentResource extends Resource
                         ->default(0)
                         ->live(onBlur: true),
 
+                    // «تسویهٔ بدهی فروشنده از این حقوق»: فقط برای فروشنده و پیش‌فرض خاموش.
+                    Forms\Components\Checkbox::make('recover_seller_debt')
+                        ->label('تسویهٔ بدهی فروشنده از این حقوق')
+                        ->default(false)
+                        ->live()
+                        ->columnSpanFull()
+                        ->visible(fn (Forms\Get $get) => SellerDebtFromSalary::isSeller(User::find((int) $get('user_id'))))
+                        ->helperText(function (Forms\Get $get, ?SalaryPayment $record) {
+                            $seller = User::find((int) $get('user_id'));
+                            if (! $seller) {
+                                return null;
+                            }
+
+                            return 'ماندهٔ حساب '.Money::format(SellerDebtFromSalary::outstandingFor($seller, $record))
+                                .' — بعد از کسر مساعده کم می‌شود و خالص هیچ‌وقت منفی نمی‌شود.';
+                        }),
+
                     Forms\Components\Placeholder::make('net_preview')
                         ->label('خالص پرداختی')
                         ->columnSpanFull()
@@ -130,12 +148,18 @@ class SalaryPaymentResource extends Resource
 
                             $bread = max(0.0, min($breadOwed, max(0.0, $gross - $advance)));
 
-                            $net = $gross - $advance - $bread;
+                            $sellerOwed = 0.0;
+                            if ($get('recover_seller_debt') && ($seller = User::find($userId)) && SellerDebtFromSalary::isSeller($seller)) {
+                                $sellerOwed = Money::convert(SellerDebtFromSalary::outstandingFor($seller, $record));
+                            }
+                            $sellerDebt = max(0.0, min($sellerOwed, max(0.0, $gross - $advance - $bread)));
+
+                            $net = $gross - $advance - $bread - $sellerDebt;
 
                             $say = fn (float $v) => number_format($v, 0, '.', Money::GROUP_SEPARATOR)
                                 .' '.Money::label();
 
-                            if ($advance <= 0 && $bread <= 0) {
+                            if ($advance <= 0 && $bread <= 0 && $sellerDebt <= 0) {
                                 return $say($net);
                             }
 
@@ -149,12 +173,16 @@ class SalaryPaymentResource extends Resource
                                 $taken[] = $say($bread).' نان برده‌شده';
                             }
 
+                            if ($sellerDebt > 0) {
+                                $taken[] = $say($sellerDebt).' بدهی فروشنده';
+                            }
+
                             $line = $say($net).'  —  پس از کسر '.implode(' و ', $taken);
 
                             // A debt larger than the month's pay is not a
                             // negative payslip; what is left of it stands and
                             // comes off the month after.
-                            $carried = ($outstanding - $advance) + ($breadOwed - $bread);
+                            $carried = ($outstanding - $advance) + ($breadOwed - $bread) + ($sellerOwed - $sellerDebt);
 
                             return $carried > 0
                                 ? $line.'، '.$say($carried).' به ماه بعد می‌ماند'
@@ -242,6 +270,12 @@ class SalaryPaymentResource extends Resource
                     ->label('کسر نان برده‌شده')
                     ->formatStateUsing(fn ($state) => (float) $state > 0 ? Money::format($state) : '—')
                     ->color(fn ($state) => (float) $state > 0 ? 'warning' : 'gray'),
+
+                Tables\Columns\TextColumn::make('seller_debt_deduction')
+                    ->label('تسویهٔ بدهی فروشنده')
+                    ->formatStateUsing(fn ($state) => (float) $state > 0 ? Money::format($state) : '—')
+                    ->color(fn ($state) => (float) $state > 0 ? 'warning' : 'gray')
+                    ->toggleable(),
 
                 Tables\Columns\TextColumn::make('net_amount')
                     ->label('خالص')

@@ -7,6 +7,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import 'admin_home_screen.dart';
 import 'diesel_ledger_screen.dart';
+import 'diesel_tank_screen.dart';
 import 'monthly_quota_button.dart';
 
 typedef _DieselData = ({DieselQuota? quota, List<DieselDelivery> deliveries});
@@ -228,6 +229,24 @@ class _DieselSectionState extends State<DieselSection> {
                       ),
                 ),
               ),
+            // برآورد منفی سطح واقعی نیست؛ سطح واقعی مبنای برآورد می‌شود.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  key: const ValueKey('diesel-tank-reading'),
+                  onPressed: () async {
+                    final saved = await Navigator.of(context).push(
+                        MaterialPageRoute<bool>(
+                            builder: (_) => DieselTankScreen(api: widget.api)));
+                    if (saved == true && mounted) _reload();
+                  },
+                  icon: const Icon(Icons.straighten_rounded, size: IconSize.row),
+                  label: const Text('ثبت سطح واقعی باک'),
+                ),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
               child: Align(
