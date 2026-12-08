@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'complete_delivery_sheet.dart';
 import '../../models/owner_home.dart';
 import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
@@ -57,6 +58,13 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
 
   /// هر دکمه صفحهٔ موجودِ همان کار را باز می‌کند؛ گزارش تازه‌ای ساخته نمی‌شود.
   Future<void> _open(BuildContext context, OwnerTask task) async {
+    // تحویل باری که فروشنده بی‌قیمت ثبت کرده: همان برگهٔ تکمیل قیمت.
+    if (task.target.type == 'deliveries') {
+      if (await CompleteDeliverySheet.open(context, widget.api) && mounted) {
+        _reload();
+      }
+      return;
+    }
     if (task.target.type == 'report') {
       await Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => ReportDocScreen(

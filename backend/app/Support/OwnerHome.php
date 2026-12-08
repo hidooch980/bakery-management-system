@@ -78,6 +78,8 @@ final class OwnerHome
                 'trend' => self::trend($now),
             ],
             'tasks' => array_slice(array_values(array_filter([
+                // فقط وقتی فروشنده باری بی‌قیمت ثبت کرده باشد.
+                SellerDelivery::ownerTask($now),
                 self::shortageTask($day, $shortLimit),
                 self::naninoTask($today),
                 self::flourTask(),

@@ -46,6 +46,8 @@ class Purchase extends Model
     protected $fillable = [
         'supplier_id',
         'user_id',
+        'received_by',
+        'price_pending',
         'invoice_no',
         'purchased_on',
         'paid_amount',
@@ -63,6 +65,7 @@ class Purchase extends Model
             'purchased_on' => 'date',
             'amount' => 'decimal:2',
             'paid_amount' => 'decimal:2',
+            'price_pending' => 'boolean',
         ];
     }
 
@@ -84,6 +87,12 @@ class Purchase extends Model
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** کسی که بار را دمِ در تحویل گرفت؛ خالی برای تحویل‌های پیش از این قابلیت. */
+    public function receiver()
+    {
+        return $this->belongsTo(User::class, 'received_by');
     }
 
     public function bankAccount()
@@ -138,6 +147,14 @@ class Purchase extends Model
             // A full save rather than a quiet one: the total is a money
             // figure, and a money figure that changes has to say who
             // changed it.
+            $this->save();
+        }
+
+        // تحویلی که فروشنده بی‌قیمت نوشته بود، همین که مبلغ گرفت (از اپ،
+        // پنل یا برگهٔ تکمیل) دیگر «منتظر قیمت» نیست.
+        if ($this->price_pending && $amount > 0
+            && ! $this->items()->whereNotNull('inventory_item_id')->where('amount', '<=', 0)->exists()) {
+            $this->price_pending = false;
             $this->save();
         }
 

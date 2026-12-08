@@ -50,6 +50,9 @@ GET api/v1/customer-debts                                   admin
 GET api/v1/customers                                        (any signed-in)
 GET api/v1/customers/types                                  (any signed-in)
 GET api/v1/customers/{customer}/interactions                admin
+GET api/v1/deliveries                                       admin, seller
+GET api/v1/deliveries/options                               admin, seller
+GET api/v1/deliveries/pending                               admin
 GET api/v1/devices                                          (any signed-in)
 GET api/v1/diesel/ledger                                    admin, seller
 GET api/v1/diesel/quota                                     admin, seller
@@ -203,6 +206,8 @@ POST api/v1/consignment-flour/{consignment}/returns         admin, seller
 POST api/v1/customer-debts/{customer}/settle                admin
 POST api/v1/customers                                       admin
 POST api/v1/customers/{customer}/interactions               admin
+POST api/v1/deliveries                                      admin, seller
+POST api/v1/deliveries/complete                             admin
 POST api/v1/diesel/deliveries                               admin, seller
 POST api/v1/dough-entries                                   admin, dough_maker, seller
 POST api/v1/expenses                                        admin

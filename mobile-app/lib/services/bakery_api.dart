@@ -9,6 +9,7 @@ import '../models/entries.dart';
 import '../models/my_bakery.dart';
 import '../models/payroll.dart';
 import '../models/penalty_request.dart';
+import '../models/delivery.dart';
 import '../models/purchase.dart';
 import '../models/staff_adjustment.dart';
 import '../models/stock_count.dart';
@@ -2051,6 +2052,7 @@ class BakeryApi {
     bool paidInCash = false,
     String? note,
     bool force = false,
+    int? receivedBy,
   }) async {
     final body = await _client.postOrQueue(
       '/purchases',
@@ -2069,6 +2071,7 @@ class BakeryApi {
         if (bankAccountId != null) 'bank_account_id': bankAccountId,
         if (paidInCash) 'paid_in_cash': true,
         if (note != null && note.isNotEmpty) 'note': note,
+        if (receivedBy != null) 'received_by': receivedBy,
         'items': lines.map((line) => line.toJson()).toList(),
       },
       label: 'فاکتور خرید — ${_purchaseLabel(supplierName, invoiceNo)}',
@@ -2094,6 +2097,64 @@ class BakeryApi {
     final number = invoiceNo?.trim() ?? '';
 
     return number.isEmpty ? 'بدون نام' : 'فاکتور $number';
+  }
+
+  // ------------------------------------------------- «ثبت تحویل بار»
+
+  /// موجودی، دفعهٔ قبل، معمول و سهمیه، برای هشدارهای کنار هر ردیف.
+  Future<DeliveryOptions> deliveryOptions() async {
+    final body = await _client.getCached('/deliveries/options');
+    return DeliveryOptions.fromJson(body['data'] as Map<String, dynamic>);
+  }
+
+  /// آنچه دمِ در رسید، بی‌قیمت. بی‌اینترنت در صف می‌ماند، مثل «ثبت محموله».
+  Future<({int pendingCount, bool queued})> recordDelivery({
+    required Map<String, double> bags,
+    double litres = 0,
+    String? docketNumber,
+  }) async {
+    final body = await _client.postOrQueue(
+      '/deliveries',
+      {
+        for (final e in bags.entries)
+          if (e.value > 0) e.key: e.value,
+        if (litres > 0) 'diesel': litres,
+        if (docketNumber != null && docketNumber.trim().isNotEmpty)
+          'docket_number': docketNumber.trim(),
+      },
+      label: 'تحویل بار',
+    );
+    if (body['queued'] == true) return (pendingCount: 0, queued: true);
+    final data = body['data'] as Map<String, dynamic>? ?? const {};
+    return (
+      pendingCount: (data['pending_count'] as num?)?.toInt() ?? 0,
+      queued: false
+    );
+  }
+
+  /// «تحویل‌های بار»: تازه‌ترین اول؛ مبلغ فقط برای مدیر می‌آید.
+  Future<DeliveryHistory> deliveries({String? item}) async {
+    final body = await _client.getCached('/deliveries',
+        query: {if (item != null) 'item': item});
+    return DeliveryHistory.fromJson(body['data'] as Map<String, dynamic>);
+  }
+
+  Future<PendingDeliveries> pendingDeliveries() async {
+    final body = await _client.getCached('/deliveries/pending');
+    return PendingDeliveries.fromJson(body['data'] as Map<String, dynamic>);
+  }
+
+  /// نرخ هر کیسه به واحد نمایش (ریال) فرستاده می‌شود.
+  Future<int> completeDeliveries({
+    required List<Map<String, dynamic>> purchases,
+    required List<Map<String, dynamic>> diesel,
+  }) async {
+    final body = await _client.post('/deliveries/complete', {
+      'purchases': purchases,
+      'diesel': diesel,
+    });
+    final data = body['data'] as Map<String, dynamic>? ?? const {};
+    return (data['pending_count'] as num?)?.toInt() ?? 0;
   }
 
   /// What this person has written down. Their own, not the shop's.

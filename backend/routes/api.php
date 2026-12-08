@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\DeliveryController;
 use App\Http\Controllers\Api\AppReleaseController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\AuthController;
@@ -324,6 +325,17 @@ Route::prefix('v1')->group(function () {
             Route::get('/purchases/options', [PurchaseController::class, 'options']);
             Route::get('/purchases/mine', [PurchaseController::class, 'mine']);
             Route::post('/purchases', [PurchaseController::class, 'store']);
+        });
+
+        // --- «ثبت تحویل بار»: فروشنده مقدار، مدیر قیمت ---
+        Route::middleware('permission:record-purchase')->group(function () {
+            Route::get('/deliveries/options', [DeliveryController::class, 'options']);
+            Route::get('/deliveries', [DeliveryController::class, 'index']);
+            Route::post('/deliveries', [DeliveryController::class, 'store']);
+        });
+        Route::middleware('permission:manage-purchases')->group(function () {
+            Route::get('/deliveries/pending', [DeliveryController::class, 'pending']);
+            Route::post('/deliveries/complete', [DeliveryController::class, 'complete']);
         });
 
         Route::middleware('permission:manage-purchases')->group(function () {

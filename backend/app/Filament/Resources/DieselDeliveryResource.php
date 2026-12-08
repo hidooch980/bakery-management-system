@@ -110,6 +110,19 @@ class DieselDeliveryResource extends Resource
                     ->label('ثبت‌کننده')
                     ->placeholder('—')
                     ->toggleable(isToggledHiddenByDefault: true),
+
+                // «ثبت تحویل بار»: چه کسی دمِ در تحویل گرفت و آیا قیمت مانده.
+                Tables\Columns\TextColumn::make('receiver.name')
+                    ->label('تحویل‌گیرنده')
+                    ->placeholder('—')
+                    ->toggleable(),
+
+                Tables\Columns\IconColumn::make('price_pending')
+                    ->label('منتظر قیمت')
+                    ->boolean()
+                    ->trueColor('warning')
+                    ->falseColor('success')
+                    ->toggleable(),
             ])
             ->actions([
                 Tables\Actions\EditAction::make(),
