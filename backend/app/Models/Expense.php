@@ -33,7 +33,11 @@ class Expense extends Model
         'tax' => 'مالیات و عوارض',
         'salary' => 'حقوق کارکنان',
         'other' => 'سایر',
+        // پول شخصی مالک که از حساب نانوایی رفته؛ از سود عملیاتی کم نمی‌شود.
+        'owner_drawing' => 'برداشت مالک',
     ];
+
+    public const OWNER_DRAWING = 'owner_drawing';
 
     /**
      * What the shop used to file a delivery under, before a delivery

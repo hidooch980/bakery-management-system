@@ -11,6 +11,7 @@ import 'bank_sms/bank_sms_pages.dart';
 import 'admin_overview_tab.dart';
 import 'admin_staff_tab.dart';
 import 'admin_warehouse_tab.dart';
+import 'reports/reports_tab.dart';
 import '../../theme/app_theme.dart';
 
 /// The admin's own app: one answer, then today's numbers, money, stock and
@@ -96,6 +97,15 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
           icon: Icons.people_outline_rounded,
           selectedIcon: Icons.people_rounded,
           builder: (_) => AdminStaffTab(api: widget.api),
+        ),
+        // همهٔ گزارش‌های پنل، با همان دوره و همان خروجی اکسل و PDF.
+        HomeTab(
+          label: 'گزارش',
+          destination: 'reports',
+          title: 'گزارش‌ها',
+          icon: Icons.bar_chart_outlined,
+          selectedIcon: Icons.bar_chart_rounded,
+          builder: (_) => ReportsTab(api: widget.api),
         ),
       ],
     ),

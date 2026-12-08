@@ -64,9 +64,18 @@ class Ledger
 
     public static function recordedExpenses(Carbon $from, Carbon $to): float
     {
+        // برداشت مالک هزینهٔ نانوایی نیست؛ جدا در ownerDrawings شمرده می‌شود.
         return round((float) Expense::whereBetween('spent_on', [
             $from->toDateString(), $to->toDateString(),
-        ])->sum('amount'), 2);
+        ])->where('category', '!=', Expense::OWNER_DRAWING)->sum('amount'), 2);
+    }
+
+    /** پولی که مالک برای خودش برداشته: در پول و ترازنامه هست، در سود نه. */
+    public static function ownerDrawings(Carbon $from, Carbon $to): float
+    {
+        return round((float) Expense::whereBetween('spent_on', [
+            $from->toDateString(), $to->toDateString(),
+        ])->where('category', Expense::OWNER_DRAWING)->sum('amount'), 2);
     }
 
     /**
@@ -459,7 +468,7 @@ class Ledger
             + (float) FlourSale::whereDate('sold_on', $date)->sum('amount')
             + (float) Income::whereDate('received_on', $date)->sum('amount');
 
-        $expense = (float) Expense::whereDate('spent_on', $date)->sum('amount')
+        $expense = (float) Expense::whereDate('spent_on', $date)->where('category', '!=', Expense::OWNER_DRAWING)->sum('amount')
             + (float) SalaryPayment::paid()->whereDate('paid_on', $date)->sum('net_amount')
             + (float) Purchase::whereDate('purchased_on', $date)->sum('amount');
 

@@ -34,6 +34,23 @@ class BakeryApi {
 
   ApiClient get client => _client;
 
+  // ------------------------------------------------------------- reports
+
+  /// فهرست گزارش‌هایی که این کاربر می‌بیند و نوع‌های دوره.
+  Future<Map<String, dynamic>> reportMenu() async =>
+      (await _client.getCached('/reports/v2'))['data'] as Map<String, dynamic>;
+
+  /// سند یک گزارش برای یک دوره؛ همان سندی که پنل و اکسل و PDF از آن ساخته می‌شوند.
+  Future<Map<String, dynamic>> reportDoc(
+          String key, Map<String, dynamic> query) async =>
+      (await _client.getCached('/reports/v2/$key', query: query))['data']
+          as Map<String, dynamic>;
+
+  /// خروجی `xlsx` یا `pdf` همان گزارش.
+  Future<List<int>> reportFile(
+          String key, String format, Map<String, dynamic> query) =>
+      _client.getBytes('/reports/v2/$key/export/$format', query: query);
+
   // ---------------------------------------------------------------- auth
 
   Future<({String token, AppUser user})> login(

@@ -19,6 +19,7 @@ class BaleSetting extends Model
         'safir_enabled',
         'chat_id',
         'backup_bale_enabled',
+        'scheduled_reports_enabled',
         'last_tested_at',
         'last_test_succeeded',
         'last_test_error',
@@ -35,6 +36,7 @@ class BaleSetting extends Model
             'safir_enabled' => 'boolean',
             'safir_bot_id' => 'integer',
             'backup_bale_enabled' => 'boolean',
+            'scheduled_reports_enabled' => 'boolean',
             'last_tested_at' => 'datetime',
             'last_test_succeeded' => 'boolean',
             'link_enabled' => 'boolean',
@@ -70,6 +72,11 @@ class BaleSetting extends Model
     }
 
     /** تنظیمات نانوایی جاری؛ نخستین بار یک ردیف خالی ساخته می‌شود. */
+    /** کلید گزارش‌های زمان‌بندی‌شده خاموش شروع می‌شود، حتی پیش از خواندن دوباره از پایگاه. */
+    protected $attributes = [
+        'scheduled_reports_enabled' => false,
+    ];
+
     public static function current(): self
     {
         return static::query()->firstOrCreate([]);
