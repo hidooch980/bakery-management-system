@@ -1,0 +1,268 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:bakery_app/models/owner_home.dart';
+import 'package:bakery_app/models/pos_device_report.dart';
+import 'package:bakery_app/screens/admin/owner_home_tab.dart';
+import 'package:bakery_app/utils/formatters.dart';
+import 'package:bakery_app/widgets/pos_device_report_card.dart';
+import 'package:bakery_app/widgets/pos_device_report_section.dart';
+
+Widget _host(Widget child) => MaterialApp(
+      home: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(body: child),
+      ),
+    );
+
+PosDeviceStatus _status({Map<String, dynamic>? report}) =>
+    PosDeviceStatus.fromJson({
+      'target_date': '2026-12-07',
+      'submitted': report != null,
+      'report': report,
+      'bread_price': 10000,
+      'recent_charity': [
+        {'report_date': '2026-12-05', 'charity_amount': 100000},
+        {'report_date': '2026-12-01', 'charity_amount': 999999},
+      ],
+    });
+
+void main() {
+  group('حساب گزارش دستگاه', () {
+    test('ریال صفحهٔ دستگاه به تومان برمی‌گردد', () {
+      expect(rialToToman(2610000), 261000);
+      expect(rialToToman(0), 0);
+    });
+
+    test('دریافتی نانوا کل منهای خیرات است و منفی نمی‌شود', () {
+      expect(posBakerPayout(793, 10000, 261000), 7930000 - 261000);
+      expect(posBakerPayout(1, 10000, 999999), 0);
+    });
+
+    test('خیرات ۵ روزه فقط چهار روز قبل و همین روز را جمع می‌زند', () {
+      final s = _status();
+      expect(s.charityFiveDays(DateTime(2026, 12, 7), 261000), 361000);
+    });
+
+    test('وضعیت فروشنده عدد ثبت ما را نمی‌خواند', () {
+      final s = _status(report: {
+        'id': 3,
+        'report_date': '2026-12-07',
+        'bread_count': 793,
+        'charity_amount': 261000,
+        'photo_url': 'https://x/api/v1/pos-device-reports/3/photo',
+      });
+      expect(s.submitted, isTrue);
+      expect(s.report!.breadCount, 793);
+    });
+  });
+
+  group('ردیف فروشنده', () {
+    testWidgets('ارسال‌نشده دکمهٔ «عکس بگیر و ارسال» دارد', (tester) async {
+      var opened = false;
+      await tester.pumpWidget(_host(
+          PosDeviceReportRow(status: _status(), onOpen: () => opened = true)));
+
+      expect(find.textContaining('گزارش دستگاه دیروز'), findsOneWidget);
+      await tester.tap(find.text('عکس بگیر و ارسال'));
+      expect(opened, isTrue);
+    });
+
+    testWidgets('ثبت‌شده خط سبز و «ویرایش» دارد', (tester) async {
+      await tester.pumpWidget(_host(PosDeviceReportRow(
+          status: _status(report: {
+            'id': 3,
+            'report_date': '2026-12-07',
+            'bread_count': 793,
+            'charity_amount': 0,
+            'photo_url': 'u',
+          }),
+          onOpen: () {})));
+
+      expect(find.textContaining(persianDigits('793 نان')), findsOneWidget);
+      expect(find.text('ویرایش'), findsOneWidget);
+      expect(find.text('عکس بگیر و ارسال'), findsNothing);
+    });
+  });
+
+  group('برگهٔ ارسال', () {
+    testWidgets('بدون عکس فرستاده نمی‌شود و محاسبهٔ زنده درست است',
+        (tester) async {
+      PosDeviceSubmission? sent;
+      await tester.pumpWidget(_host(PosDeviceReportSheet(
+        status: _status(),
+        onSubmit: (s) async => sent = s,
+        picker: (_) async => '/tmp/none.jpg',
+      )));
+
+      await tester.enterText(find.byKey(const Key('pos-device-bread')), '793');
+      await tester.enterText(
+          find.byKey(const Key('pos-device-charity')), '2610000');
+      await tester.pump();
+
+      final payout =
+          tester.widget<Text>(find.byKey(const Key('pos-device-payout')));
+      expect(payout.data, MoneyFormat.format(7669000, currency: Currency.rial));
+      final five =
+          tester.widget<Text>(find.byKey(const Key('pos-device-charity5')));
+      expect(five.data, MoneyFormat.format(361000, currency: Currency.rial));
+
+      await tester.ensureVisible(find.byKey(const Key('pos-device-submit')));
+      await tester.tap(find.byKey(const Key('pos-device-submit')));
+      await tester.pump();
+      expect(sent, isNull);
+      expect(find.textContaining('عکس صفحهٔ'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('pos-device-camera')));
+      await tester.tap(find.byKey(const Key('pos-device-camera')));
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const Key('pos-device-submit')));
+      await tester.tap(find.byKey(const Key('pos-device-submit')));
+      await tester.pump();
+
+      expect(sent, isNotNull);
+      expect(sent!.breadCount, 793);
+      expect(sent!.charityToman, 261000);
+      expect(sent!.photoPath, '/tmp/none.jpg');
+      expect(ymd(sent!.date), '2026-12-07');
+    });
+
+    testWidgets('ویرایش همان روز بدون عکس تازه فرستاده می‌شود', (tester) async {
+      PosDeviceSubmission? sent;
+      await tester.pumpWidget(_host(PosDeviceReportSheet(
+        status: _status(report: {
+          'id': 3,
+          'report_date': '2026-12-07',
+          'bread_count': 793,
+          'charity_amount': 261000,
+          'photo_url': 'u',
+        }),
+        onSubmit: (s) async => sent = s,
+        picker: (_) async => null,
+      )));
+
+      final charity =
+          tester.widget<TextField>(find.byKey(const Key('pos-device-charity')));
+      expect(charity.controller!.text, '2610000');
+      await tester.ensureVisible(find.byKey(const Key('pos-device-submit')));
+      await tester.tap(find.byKey(const Key('pos-device-submit')));
+      await tester.pump();
+      expect(sent, isNotNull);
+      expect(sent!.photoPath, isNull);
+    });
+  });
+
+  group('گزارش مدیر', () {
+    testWidgets('جمع‌ها و ردیف روزها با نشان اختلاف', (tester) async {
+      PosDeviceDay? opened;
+      final data = PosDeviceOverview.fromJson({
+        'currency': 'rial',
+        'days': [
+          {
+            'report_date': '2026-12-07',
+            'status': 'matched',
+            'id': 1,
+            'bread_count': 793,
+            'card_bread_count': 793,
+            'chane_count': 800,
+            'over_chane': false,
+            'diff': 0,
+            'charity_amount': 261000,
+            'baker_payout': 7669000,
+            'photo_url': 'p1'
+          },
+          {
+            'report_date': '2026-12-06',
+            'status': 'mismatch',
+            'id': 2,
+            'bread_count': 863,
+            'card_bread_count': 860,
+            'chane_count': 856,
+            'over_chane': true,
+            'diff': 3,
+            'charity_amount': 0,
+            'baker_payout': 8630000,
+            'photo_url': 'p2'
+          },
+          {
+            'report_date': '2026-12-05',
+            'status': 'missing',
+            'card_bread_count': 500
+          },
+        ],
+        'summary': {
+          'total_device_bread': 1656,
+          'total_baker_payout': 16299000,
+          'total_charity_amount': 261000,
+          'last_5_days_charity_amount': 261000,
+          'missing_or_mismatch_days': 2
+        },
+      });
+      await tester.pumpWidget(_host(SingleChildScrollView(
+          child: PosDeviceReportView(data: data, onPhoto: (d) => opened = d))));
+
+      expect(tester.widget<Text>(find.byKey(const Key('pos-kpi-bread'))).data,
+          persianDigits('1656'));
+      expect(tester.widget<Text>(find.byKey(const Key('pos-kpi-payout'))).data,
+          MoneyFormat.format(16299000, currency: Currency.rial));
+      expect(find.text('برابر'), findsOneWidget);
+      expect(find.text(persianDigits('+3')), findsOneWidget);
+      expect(find.text('ارسال نشده'), findsOneWidget);
+      expect(find.byIcon(Icons.image_outlined), findsNWidgets(2));
+      // ۸۶۳ نان دستگاه با ۸۵۶ چانه: فقط همان روز نشان هشدار دارد.
+      expect(find.byKey(const Key('pos-over-chane')), findsOneWidget);
+      expect(find.textContaining(persianDigits('چانه 856')), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.image_outlined).first);
+      expect(opened?.id, 1);
+    });
+  });
+
+  group('خانهٔ مدیر', () {
+    OwnerHome home(Map<String, dynamic>? alert) => OwnerHome.fromJson({
+          'title': 'خانه مدیر',
+          'date': 'سه‌شنبه',
+          'figures': [],
+          'tasks': [],
+          'currency': 'rial',
+          'pos_device_alert': alert,
+        });
+
+    testWidgets('بدون هشدار خطی نمی‌آید', (tester) async {
+      await tester
+          .pumpWidget(_host(OwnerHomeView(home: home(null), onTask: (_) {})));
+      expect(find.byKey(const Key('pos-device-alert')), findsNothing);
+    });
+
+    testWidgets('اختلاف یک خط می‌آید و لمسش کارتخوان و سامانه را باز می‌کند',
+        (tester) async {
+      var tapped = false;
+      await tester.pumpWidget(_host(OwnerHomeView(
+          home: home({
+            'status': 'mismatch',
+            'report_date': '2026-12-07',
+            'device_bread_count': 790,
+            'recorded_card_bread_count': 793,
+            'diff': -3,
+          }),
+          onTask: (_) {},
+          onPosAlert: () => tapped = true)));
+
+      expect(find.byKey(const Key('pos-device-alert')), findsOneWidget);
+      expect(find.textContaining('کمتر'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('pos-device-alert')));
+      expect(tapped, isTrue);
+    });
+
+    testWidgets('ارسال‌نشده هم یک خط هشدار است', (tester) async {
+      await tester.pumpWidget(_host(OwnerHomeView(
+          home: home({
+            'status': 'missing',
+            'report_date': '2026-12-07',
+            'recorded_card_bread_count': 793
+          }),
+          onTask: (_) {})));
+      expect(find.textContaining('هنوز ارسال نشده'), findsOneWidget);
+    });
+  });
+}

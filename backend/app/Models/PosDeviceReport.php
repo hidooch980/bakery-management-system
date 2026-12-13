@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\BelongsToBakery;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+/**
+ * گزارش روز قبل دستگاه کارتخوان، یکی برای هر روز هر نانوایی.
+ *
+ * charity_amount به تومان است، مثل همهٔ مبلغ‌های ذخیره‌شده.
+ */
+class PosDeviceReport extends Model
+{
+    use BelongsToBakery;
+
+    protected $fillable = [
+        'bakery_id',
+        'report_date',
+        'bread_count',
+        'charity_amount',
+        'photo_path',
+        'submitted_by',
+        'submitted_at',
+        'note',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'report_date' => 'date',
+            'bread_count' => 'integer',
+            'charity_amount' => 'integer',
+            'submitted_at' => 'datetime',
+        ];
+    }
+
+    public function submitter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'submitted_by');
+    }
+
+    /** نشانی عکس؛ فقط با توکن ورود باز می‌شود. */
+    public function getPhotoUrlAttribute(): string
+    {
+        return url('/api/v1/pos-device-reports/'.$this->id.'/photo');
+    }
+}

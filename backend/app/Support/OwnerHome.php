@@ -81,6 +81,8 @@ final class OwnerHome
             'date' => Fa::digits(Jalali::longDate($now)),
             // درخواست تسویهٔ منتظر، بالای خانه؛ مبلغ فقط همین‌جا می‌آید.
             'settlement' => self::settlement($now),
+            // گزارش دستگاه کارتخوان آخرین روز کاری: null وقتی آمده و با ثبت ما می‌خواند.
+            'pos_device_alert' => PosDeviceReports::ownerAlert($now),
             'figures' => self::figures($now),
             'path' => [
                 'date' => Fa::digits(Jalali::longDate($day['from'])),

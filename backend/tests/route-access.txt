@@ -85,6 +85,9 @@ GET api/v1/owner-home                                       admin
 GET api/v1/penalty-requests                                 admin
 GET api/v1/penalty-requests/mine                            admin, seller
 GET api/v1/penalty-requests/options                         admin, seller
+GET api/v1/pos-device-reports                               admin
+GET api/v1/pos-device-reports/status                        admin, seller
+GET api/v1/pos-device-reports/{posDeviceReport}/photo       admin, seller
 GET api/v1/purchases                                        admin
 GET api/v1/purchases/mine                                   admin, seller
 GET api/v1/purchases/options                                admin, seller
@@ -228,6 +231,7 @@ POST api/v1/login                                           (public)
 POST api/v1/logout                                          (any signed-in)
 POST api/v1/my-collections/{customer}/collect               admin, seller
 POST api/v1/penalty-requests                                admin, seller
+POST api/v1/pos-device-reports                              admin, seller
 POST api/v1/purchases                                       admin, seller
 POST api/v1/records/{type}/{id}/delete                      admin
 POST api/v1/reset-password                                  (public)

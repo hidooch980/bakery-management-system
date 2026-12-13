@@ -312,6 +312,27 @@ class ApiClient {
         )));
   }
 
+  /// فرستادن فرم با فایل (multipart)، مثل عکس گزارش دستگاه کارتخوان.
+  ///
+  /// صف آفلاین ندارد: فایل باید همان لحظه برسد تا فرستنده بداند رسیده.
+  Future<Map<String, dynamic>> postMultipart(
+    String path,
+    Map<String, dynamic> fields, {
+    String? filePath,
+    String fileField = 'photo',
+  }) async {
+    final form = FormData.fromMap({
+      for (final e in fields.entries)
+        if (e.value != null) e.key: '${e.value}',
+    });
+    if (filePath != null) {
+      form.files
+          .add(MapEntry(fileField, await MultipartFile.fromFile(filePath)));
+    }
+
+    return _unwrap(await _send(() => _dio.post(path, data: form)));
+  }
+
   Future<Map<String, dynamic>> put(String path,
       [Map<String, dynamic>? body]) async {
     return _unwrap(await _send(() => _dio.put(path, data: body)));
