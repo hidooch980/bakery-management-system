@@ -110,3 +110,13 @@ Schedule::command('reports:bale monthly --scheduled')
     ->dailyAt('23:30')
     ->timezone('Asia/Tehran')
     ->withoutOverlapping();
+
+/*
+ * بازده یا کسری سه هفتهٔ کامل پشت سر هم بدتر شده؟ شنبه صبح، برای هفته‌های
+ * تا جمعهٔ پیش، یک خبر در بله. با همان کلید «ارسال خودکار گزارش‌ها»
+ * (خاموش) کار می‌کند و هیچ‌چیز تازه‌ای را روشن نمی‌کند.
+ */
+Schedule::command('reports:trend-alert --scheduled')
+    ->weeklyOn(6, '09:30')
+    ->timezone('Asia/Tehran')
+    ->withoutOverlapping();
