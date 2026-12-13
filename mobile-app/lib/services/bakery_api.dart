@@ -780,6 +780,18 @@ class BakeryApi {
     );
   }
 
+  /// The seller's open shortages, one row per day, newest first. Empty
+  /// when there are none — or when the server predates the list.
+  Future<List<DailyShortage>> dailyShortages() async {
+    final body = await _client.getCached('/settlement-requests/settleable');
+    final data = body['data'] as Map<String, dynamic>;
+
+    return ((data['shortage_days'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => DailyShortage.fromJson(e.map((k, v) => MapEntry('$k', v))))
+        .toList();
+  }
+
   // ------------------------------------------ admin: seller accounts
 
   /// What every seller still owes, and who has asked to settle.

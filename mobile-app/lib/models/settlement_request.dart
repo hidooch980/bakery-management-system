@@ -85,6 +85,35 @@ class SettleableLine {
 }
 
 
+/// One day's bread nobody paid for, still on the seller's account.
+///
+/// The server groups and totals these («کسری‌های روزانه»); the phone only
+/// draws them.
+class DailyShortage {
+  const DailyShortage({
+    required this.date,
+    required this.loaves,
+    required this.amountFormatted,
+    this.dateDisplay,
+  });
+
+  /// `Y-m-d`: the day the bread was sold.
+  final String date;
+  final int loaves;
+  final String amountFormatted;
+  final String? dateDisplay;
+
+  factory DailyShortage.fromJson(Map<String, dynamic> json) => DailyShortage(
+        date: '${json['date'] ?? ''}',
+        loaves: (json['loaves'] as num?)?.toInt() ?? 0,
+        amountFormatted: '${json['amount_formatted'] ?? ''}',
+        dateDisplay: json['date_display'] as String?,
+      );
+
+  /// The shop's own calendar if the server gave one, the raw date otherwise.
+  String get dayLabel => dateDisplay ?? date;
+}
+
 /// The seller's running account: one figure they can pay against.
 ///
 /// [balance] is what they owe after the credit the shop is already holding
