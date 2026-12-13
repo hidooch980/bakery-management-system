@@ -9,6 +9,7 @@ import '../../../services/bakery_api.dart';
 import '../../../utils/json.dart';
 import '../../../widgets/common.dart';
 import '../../../widgets/jalali_date_range.dart';
+import '../../../widgets/pos_device_report_section.dart';
 import 'report_doc_view.dart';
 
 /// انتخاب دوره در اپ: همان پنج نوعِ پنل.
@@ -186,8 +187,14 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
                     padding: EdgeInsets.all(40),
                     child: Center(child: CircularProgressIndicator()),
                   )
-                else
+                else ...[
+                  // «کارتخوان و سامانه»: گزارش روزانهٔ دستگاه بالای جدول ۱۰ روزه.
+                  if (widget.reportKey == 'card-system') ...[
+                    PosDeviceReportSection(api: widget.api),
+                    const SizedBox(height: 8),
+                  ],
                   ReportDocView(doc: doc),
+                ],
               ],
             ),
           );

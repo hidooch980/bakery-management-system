@@ -15,6 +15,7 @@ import '../models/staff_adjustment.dart';
 import '../models/stock_count.dart';
 import '../models/today_answer.dart';
 import '../models/owner_home.dart';
+import '../models/pos_device_report.dart';
 import '../models/flour_sale.dart';
 import '../models/ledger_entry.dart';
 import '../models/seller_account.dart';
@@ -458,8 +459,7 @@ class BakeryApi {
       }))['data'] as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> recordForm(String type, int id) async =>
-      (await _client.get('/records/$type/$id'))['data']
-          as Map<String, dynamic>;
+      (await _client.get('/records/$type/$id'))['data'] as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> saveRecord(
       String type, int id, Map<String, dynamic> body) async {
@@ -472,8 +472,8 @@ class BakeryApi {
   /// با POST، چون بدنهٔ DELETE (دلیل) در برخی شبکه‌ها می‌افتد.
   Future<Map<String, dynamic>> deleteRecord(
       String type, int id, Map<String, dynamic> body) async {
-    final result = (await _client.post('/records/$type/$id/delete', body))[
-        'data'] as Map<String, dynamic>;
+    final result = (await _client.post(
+        '/records/$type/$id/delete', body))['data'] as Map<String, dynamic>;
     if (result['preview'] != true) await _client.clearCache();
     return result;
   }
@@ -1363,6 +1363,51 @@ class BakeryApi {
   }
 
   /// خانهٔ مدیر (طرح ۴): سه عدد، مسیر آرد تا نان، کارهای امروز.
+  // ------------------------------------ گزارش روز قبل دستگاه کارتخوان
+
+  /// روز هدف و اینکه گزارشش آمده یا نه (فروشنده و مدیر).
+  Future<PosDeviceStatus> posDeviceStatus() async {
+    final body = await _client.getCached('/pos-device-reports/status');
+
+    return PosDeviceStatus.fromJson(body['data'] as Map<String, dynamic>);
+  }
+
+  /// ثبت یا ویرایش گزارش یک روز. [charityToman] به تومان است.
+  Future<PosDeviceReport> submitPosDeviceReport({
+    required DateTime date,
+    required int breadCount,
+    required int charityToman,
+    String? photoPath,
+    String? note,
+  }) async {
+    final body = await _client.postMultipart(
+      '/pos-device-reports',
+      {
+        'report_date': ymd(date),
+        'bread_count': breadCount,
+        'charity_amount': charityToman,
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      },
+      filePath: photoPath,
+    );
+
+    return PosDeviceReport.fromJson(body['data'] as Map<String, dynamic>);
+  }
+
+  /// مقایسهٔ روزانهٔ دستگاه با نان کارتخوانِ ثبت ما (فقط مدیر).
+  Future<PosDeviceOverview> posDeviceReports(
+      {DateTime? from, DateTime? to}) async {
+    final body = await _client.getCached('/pos-device-reports', query: {
+      if (from != null) 'from': ymd(from),
+      if (to != null) 'to': ymd(to),
+    });
+
+    return PosDeviceOverview.fromJson(body['data'] as Map<String, dynamic>);
+  }
+
+  /// بایت‌های عکس؛ با همان توکن ورود فرستاده می‌شود.
+  Future<List<int>> posDevicePhoto(String url) => _client.getBytes(url);
+
   Future<OwnerHome> ownerHome() async {
     final body = await _client.getCached('/owner-home');
 
@@ -2187,8 +2232,8 @@ class BakeryApi {
 
   /// «تحویل‌های بار»: تازه‌ترین اول؛ مبلغ فقط برای مدیر می‌آید.
   Future<DeliveryHistory> deliveries({String? item}) async {
-    final body = await _client.getCached('/deliveries',
-        query: {if (item != null) 'item': item});
+    final body = await _client
+        .getCached('/deliveries', query: {if (item != null) 'item': item});
     return DeliveryHistory.fromJson(body['data'] as Map<String, dynamic>);
   }
 

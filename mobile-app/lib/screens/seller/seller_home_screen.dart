@@ -17,6 +17,7 @@ import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
 import '../../widgets/attendance_card.dart';
 import '../../widgets/pay_card.dart';
+import '../../widgets/pos_device_report_card.dart';
 import '../../widgets/seller_account_card.dart';
 import '../../widgets/seller_ask.dart';
 import '../../widgets/seller_collections_card.dart';
@@ -332,6 +333,8 @@ class _SellerHomeScreenState extends State<SellerHomeScreen> {
     final today = data.today;
 
     return [
+      // گزارش روز قبل دستگاه کارتخوان، یک ردیف مرتب بالای فروش.
+      PosDeviceReportCard(api: widget.api, revision: _revision),
       // Kneading, shaping, flour and who is in today. Sections hide
       // themselves when the permission is not held, so a shop that keeps
       // the roles separate sees nothing new.
@@ -668,7 +671,8 @@ class _RecordSaleSheetState extends State<RecordSaleSheet> {
       });
     } on ApiException catch (e) {
       if (mounted) {
-        setState(() => _staffProblem = 'فهرست کارکنان دریافت نشد: ${e.message}');
+        setState(
+            () => _staffProblem = 'فهرست کارکنان دریافت نشد: ${e.message}');
       }
     } finally {
       if (mounted) setState(() => _staffLoading = false);

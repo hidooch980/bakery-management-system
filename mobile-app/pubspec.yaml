@@ -27,6 +27,8 @@ dependencies:
   package_info_plus: ^8.1.2
   path_provider: ^2.1.5
   open_filex: ^4.5.0
+  # عکس گزارش دستگاه کارتخوان
+  image_picker: ^1.1.2
 
   # UI
   # cupertino_icons برداشته شد: هیچ‌جای اپ import نشده بود و فونت

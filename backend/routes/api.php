@@ -30,6 +30,7 @@ use App\Http\Controllers\Api\IncomeController;
 use App\Http\Controllers\Api\InventoryController;
 use App\Http\Controllers\Api\LoanController;
 use App\Http\Controllers\Api\OwnerHomeController;
+use App\Http\Controllers\Api\PosDeviceReportController;
 use App\Http\Controllers\Api\PowerBiExportController;
 use App\Http\Controllers\Api\PurchaseController;
 use App\Http\Controllers\Api\QuotaController;
@@ -211,6 +212,17 @@ Route::prefix('v1')->group(function () {
             Route::get('/settlement-requests/account', [SettlementRequestController::class, 'account']);
             Route::post('/settlement-requests', [SettlementRequestController::class, 'store']);
         });
+
+        // گزارش روز قبل دستگاه کارتخوان: فروشنده صبح می‌فرستد، مدیر هم می‌تواند.
+        Route::middleware('permission:record-sale|view-all-reports')->group(function () {
+            Route::get('/pos-device-reports/status', [PosDeviceReportController::class, 'status']);
+            Route::post('/pos-device-reports', [PosDeviceReportController::class, 'store']);
+            Route::get('/pos-device-reports/{posDeviceReport}/photo', [PosDeviceReportController::class, 'photo'])
+                ->whereNumber('posDeviceReport');
+        });
+        // مقایسهٔ روزانه با نان کارتخوانِ ثبت ما فقط برای مدیر.
+        Route::get('/pos-device-reports', [PosDeviceReportController::class, 'index'])
+            ->middleware('permission:view-all-reports');
 
         // --- Seller: flour sold by the kilo or by the sack ---
         Route::post('/flour-sales', [FlourSaleController::class, 'store'])

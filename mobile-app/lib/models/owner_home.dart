@@ -1,3 +1,4 @@
+import 'pos_device_report.dart';
 import '../utils/formatters.dart';
 
 /// خانهٔ مدیر (طرح ۴) همان‌طور که سرور می‌سازد؛ پنل هم همین را می‌کشد.
@@ -12,6 +13,7 @@ class OwnerHome {
     required this.emptyTasks,
     required this.currency,
     this.settlement,
+    this.posDeviceAlert,
   });
 
   final String title;
@@ -25,6 +27,9 @@ class OwnerHome {
 
   /// درخواست تسویهٔ منتظر فروشنده، بالای خانه؛ وقتی نیست، null.
   final OwnerSettlement? settlement;
+
+  /// هشدار گزارش دستگاه کارتخوان؛ null وقتی آمده و با ثبت ما می‌خواند.
+  final PosDeviceAlert? posDeviceAlert;
 
   factory OwnerHome.fromJson(Map<String, dynamic> json) => OwnerHome(
         title: json['title'] as String? ?? 'خانه مدیر',
@@ -45,6 +50,10 @@ class OwnerHome {
         settlement: json['settlement'] is Map
             ? OwnerSettlement.fromJson(
                 (json['settlement'] as Map).cast<String, dynamic>())
+            : null,
+        posDeviceAlert: json['pos_device_alert'] is Map
+            ? PosDeviceAlert.fromJson(
+                (json['pos_device_alert'] as Map).cast<String, dynamic>())
             : null,
       );
 }
@@ -190,7 +199,8 @@ class OwnerPath {
       ],
       trend: (json['trend'] as Map?)?['text'] as String?,
       trendLines: [
-        for (final l in ((json['trend'] as Map?)?['lines'] as List? ?? const []))
+        for (final l
+            in ((json['trend'] as Map?)?['lines'] as List? ?? const []))
           if (l is String) l
       ],
     );

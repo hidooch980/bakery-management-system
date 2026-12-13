@@ -4,6 +4,7 @@ import 'complete_delivery_sheet.dart';
 import 'diesel_tank_screen.dart';
 import '../../services/api_client.dart';
 import '../../models/owner_home.dart';
+import '../../models/pos_device_report.dart';
 import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
@@ -57,10 +58,21 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
               home: snapshot.data!,
               onTask: (t) => _open(context, t),
               onConfirm: (s) => _confirm(context, s),
-              onReject: (s) => _reject(context, s));
+              onReject: (s) => _reject(context, s),
+              onPosAlert: () => _openCardSystem(context));
         },
       ),
     );
+  }
+
+  /// هشدار گزارش دستگاه: همان گزارش «کارتخوان و سامانه».
+  Future<void> _openCardSystem(BuildContext context) async {
+    await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => ReportDocScreen(
+            api: widget.api,
+            reportKey: 'card-system',
+            title: 'کارتخوان و سامانه')));
+    if (mounted) _reload();
   }
 
   /// مرحلهٔ تأیید (یک بار پرسیده می‌شود)؛ پول همان مسیر قبلی را می‌رود.
@@ -135,12 +147,14 @@ class OwnerHomeView extends StatelessWidget {
       required this.home,
       required this.onTask,
       this.onConfirm,
-      this.onReject});
+      this.onReject,
+      this.onPosAlert});
 
   final OwnerHome home;
   final void Function(OwnerTask task) onTask;
   final void Function(OwnerSettlement s)? onConfirm;
   final void Function(OwnerSettlement s)? onReject;
+  final VoidCallback? onPosAlert;
 
   @override
   Widget build(BuildContext context) {
@@ -170,6 +184,10 @@ class OwnerHomeView extends StatelessWidget {
               settlement: home.settlement!,
               onConfirm: () => onConfirm?.call(home.settlement!),
               onReject: () => onReject?.call(home.settlement!)),
+        ],
+        if (home.posDeviceAlert != null) ...[
+          const SizedBox(height: 14),
+          _PosAlertLine(alert: home.posDeviceAlert!, onTap: onPosAlert),
         ],
         const SizedBox(height: 14),
         _Figures(home: home),
@@ -210,6 +228,52 @@ Color? _tone(String? tone, Brightness b) => switch (tone) {
       'bad' => b == Brightness.dark ? AppColors.dangerDark : AppColors.danger,
       _ => null,
     };
+
+/// یک خط هشدار گزارش دستگاه: نارنجی برای ارسال‌نشده، قرمز برای اختلاف.
+class _PosAlertLine extends StatelessWidget {
+  const _PosAlertLine({required this.alert, this.onTap});
+
+  final PosDeviceAlert alert;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = alert.isMismatch
+        ? (theme.brightness == Brightness.dark
+            ? AppColors.dangerDark
+            : AppColors.danger)
+        : AppColors.warning;
+
+    return Material(
+      key: const Key('pos-device-alert'),
+      color: color.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(Corner.control),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(Corner.control),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(children: [
+            Icon(
+                alert.isMismatch
+                    ? Icons.error_outline_rounded
+                    : Icons.schedule_rounded,
+                color: color,
+                size: IconSize.row),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(alert.text,
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.w600)),
+            ),
+            Icon(Icons.chevron_left_rounded, color: color),
+          ]),
+        ),
+      ),
+    );
+  }
+}
 
 class _Figures extends StatelessWidget {
   const _Figures({required this.home});
@@ -557,8 +621,8 @@ class SettlementConfirmSheet extends StatelessWidget {
           child: Row(children: [
             Expanded(
                 child: Text(label,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant))),
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(color: theme.colorScheme.onSurfaceVariant))),
             Text(value,
                 style: (big
                         ? theme.textTheme.titleLarge

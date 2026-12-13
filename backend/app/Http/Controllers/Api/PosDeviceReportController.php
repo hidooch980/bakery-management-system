@@ -1,0 +1,207 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\PosDeviceReport;
+use App\Support\CurrentBakery;
+use App\Support\Money;
+use App\Support\PosDeviceReports;
+use App\Traits\ApiResponse;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+/**
+ * گزارش روز قبل دستگاه کارتخوان («گزارش از سامانه»).
+ *
+ * فروشنده هر صبح عکس صفحهٔ دستگاه، تعداد نان تافتون و مبلغ خیرات را
+ * می‌فرستد؛ مدیر هر روز آن را کنار نان کارتخوانِ ثبت‌شدهٔ ما می‌بیند.
+ * همهٔ مبلغ‌های ورودی و خروجی این کنترلر به تومان‌اند (واحد ذخیره).
+ */
+class PosDeviceReportController extends Controller
+{
+    use ApiResponse;
+
+    /** روز هدف و اینکه گزارشش آمده یا نه. نان کارتخوانِ ثبت ما اینجا نمی‌آید. */
+    public function status(): JsonResponse
+    {
+        $target = PosDeviceReports::targetDate();
+        $report = PosDeviceReport::query()->whereDate('report_date', $target->toDateString())->first();
+
+        // خیرات چند روز اخیر، تا اپ جمع ۵ روزه را برای هر تاریخ زنده حساب کند.
+        $recent = PosDeviceReport::query()
+            ->whereDate('report_date', '>=', $target->copy()->subDays(14)->toDateString())
+            ->orderBy('report_date')
+            ->get(['report_date', 'charity_amount'])
+            ->map(fn ($r) => ['report_date' => $r->report_date->toDateString(), 'charity_amount' => (int) $r->charity_amount])
+            ->values();
+
+        return $this->success([
+            'target_date' => $target->toDateString(),
+            'submitted' => $report !== null,
+            'report' => $report ? PosDeviceReports::sellerJson($report) : null,
+            'bread_price' => PosDeviceReports::breadPrice(),
+            'recent_charity' => $recent,
+            'currency' => Money::currency(),
+        ]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $request->validate(['report_date' => ['required', 'date', 'before:today']]);
+        $date = Carbon::parse($request->input('report_date'))->toDateString();
+        $existing = PosDeviceReport::query()->whereDate('report_date', $date)->first();
+
+        $data = $request->validate([
+            'report_date' => ['required', 'date', 'before:today'],
+            'bread_count' => ['required', 'integer', 'min:0', 'max:50000'],
+            'charity_amount' => ['nullable', 'integer', 'min:0'],
+            'photo' => [$existing ? 'nullable' : 'required', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ], [
+            'photo.required' => 'عکس صفحهٔ «گزارش از سامانه» لازم است.',
+            'report_date.before' => 'گزارش فقط برای روزهای گذشته فرستاده می‌شود.',
+        ]);
+
+        $bakeryId = CurrentBakery::id();
+        $oldPhoto = null;
+        $report = $existing ?? new PosDeviceReport(['bakery_id' => $bakeryId, 'report_date' => $date]);
+
+        if ($request->hasFile('photo')) {
+            $file = $request->file('photo');
+            $ext = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'jpg');
+            $path = $file->storeAs('pos-device-reports/'.$bakeryId, $date.'-'.Str::uuid().'.'.$ext, 'local');
+            $oldPhoto = $existing?->photo_path;
+            $report->photo_path = $path;
+        }
+
+        $report->fill([
+            'bread_count' => (int) $data['bread_count'],
+            'charity_amount' => (int) ($data['charity_amount'] ?? 0),
+            'note' => $data['note'] ?? null,
+            'submitted_by' => $request->user()->id,
+            'submitted_at' => now(),
+        ])->save();
+
+        if ($oldPhoto && $oldPhoto !== $report->photo_path) {
+            Storage::disk('local')->delete($oldPhoto);
+        }
+
+        return $this->success(PosDeviceReports::sellerJson($report->refresh()), 'گزارش دستگاه ثبت شد.', $existing ? 200 : 201);
+    }
+
+    /** عکس خصوصی؛ فقط برای همان نانوایی. */
+    public function photo(int $posDeviceReport): StreamedResponse|JsonResponse
+    {
+        $report = PosDeviceReport::query()->acrossBakeries()->findOrFail($posDeviceReport);
+        if ((int) $report->bakery_id !== (int) CurrentBakery::id()) {
+            return $this->error('به این گزارش دسترسی ندارید.', 403);
+        }
+
+        $disk = Storage::disk('local');
+        if (! $disk->exists($report->photo_path)) {
+            return $this->error('عکس پیدا نشد.', 404);
+        }
+
+        return $disk->response($report->photo_path, null, [
+            'Content-Type' => $disk->mimeType($report->photo_path) ?: 'image/jpeg',
+            'Cache-Control' => 'private, max-age=3600',
+        ]);
+    }
+
+    /** مقایسهٔ روزانهٔ گزارش دستگاه با نان کارتخوانِ ثبت ما، برای مدیر. */
+    public function index(Request $request): JsonResponse
+    {
+        $request->validate([
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date', 'after_or_equal:from'],
+        ]);
+
+        $to = $request->filled('to') ? Carbon::parse($request->input('to'))->startOfDay() : PosDeviceReports::targetDate();
+        $from = $request->filled('from') ? Carbon::parse($request->input('from'))->startOfDay() : $to->copy()->subDays(13);
+        if ($from->diffInDays($to) > 120) {
+            $from = $to->copy()->subDays(120);
+        }
+
+        $reports = PosDeviceReport::query()
+            ->whereBetween('report_date', [$from->toDateString(), $to->toDateString()])
+            ->get()->keyBy(fn ($r) => $r->report_date->toDateString());
+        $card = PosDeviceReports::cardBreadByDay($from, $to);
+        $chane = PosDeviceReports::chaneByDay($from, $to);
+
+        $days = [];
+        $sum = ['bread' => 0, 'payout' => 0.0, 'charity' => 0, 'bad' => 0, 'over' => 0];
+        for ($d = $to->copy(); $d->gte($from); $d->subDay()) {
+            $key = $d->toDateString();
+            $recorded = $card[$key] ?? 0;
+            $chaneCount = $chane[$key] ?? 0;
+            $r = $reports[$key] ?? null;
+            if ($r === null && $recorded === 0) {
+                continue; // روز بی‌فروش و بی‌گزارش: احتمالاً بسته بوده.
+            }
+            if ($r === null) {
+                $sum['bad']++;
+                $days[] = [
+                    'report_date' => $key, 'status' => 'missing', 'id' => null,
+                    'bread_count' => null, 'card_bread_count' => $recorded, 'chane_count' => $chaneCount,
+                    'over_chane' => false, 'diff' => null,
+                    'total_amount' => null, 'charity_amount' => null, 'baker_payout' => null,
+                    'photo_url' => null, 'note' => null, 'submitted_at' => null,
+                ];
+
+                continue;
+            }
+            $bread = (int) $r->bread_count;
+            $charity = (int) $r->charity_amount;
+            $payout = PosDeviceReports::bakerPayout($bread, $charity);
+            $diff = $bread - $recorded;
+            $sum['bread'] += $bread;
+            $sum['payout'] += $payout;
+            $sum['charity'] += $charity;
+            $sum['bad'] += $diff === 0 ? 0 : 1;
+            $sum['over'] += $bread > $chaneCount ? 1 : 0;
+            $days[] = [
+                'report_date' => $key,
+                'status' => $diff === 0 ? 'matched' : 'mismatch',
+                'id' => $r->id,
+                'bread_count' => $bread,
+                'card_bread_count' => $recorded,
+                // کل چانهٔ ثبت‌شدهٔ همان روز؛ نان دستگاه بیشتر از آن یعنی چیزی جا افتاده.
+                'chane_count' => $chaneCount,
+                'over_chane' => $bread > $chaneCount,
+                'diff' => $diff,
+                'total_amount' => PosDeviceReports::totalAmount($bread),
+                'charity_amount' => $charity,
+                'baker_payout' => $payout,
+                'photo_url' => $r->photo_url,
+                'note' => $r->note,
+                'submitted_at' => $r->submitted_at?->toIso8601String(),
+            ];
+        }
+
+        $windowFrom = $to->copy()->subDays(PosDeviceReports::CHARITY_WINDOW_DAYS - 1)->toDateString();
+        $last5 = (int) PosDeviceReport::query()
+            ->whereBetween('report_date', [$windowFrom, $to->toDateString()])
+            ->sum('charity_amount');
+
+        return $this->success([
+            'from' => $from->toDateString(),
+            'to' => $to->toDateString(),
+            'bread_price' => PosDeviceReports::breadPrice(),
+            'currency' => Money::currency(),
+            'days' => $days,
+            'summary' => [
+                'total_device_bread' => $sum['bread'],
+                'total_baker_payout' => round($sum['payout'], 2),
+                'total_charity_amount' => $sum['charity'],
+                'last_5_days_charity_amount' => $last5,
+                'missing_or_mismatch_days' => $sum['bad'],
+                'over_chane_days' => $sum['over'],
+            ],
+        ]);
+    }
+}
