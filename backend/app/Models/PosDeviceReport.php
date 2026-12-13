@@ -41,9 +41,13 @@ class PosDeviceReport extends Model
         return $this->belongsTo(User::class, 'submitted_by');
     }
 
-    /** نشانی عکس؛ فقط با توکن ورود باز می‌شود. */
-    public function getPhotoUrlAttribute(): string
+    /** نشانی عکس؛ فقط با توکن ورود باز می‌شود. عکس پاک‌شده (بعد از ۳ ماه) null. */
+    public function getPhotoUrlAttribute(): ?string
     {
+        if ($this->photo_path === null || $this->photo_path === '') {
+            return null;
+        }
+
         return url('/api/v1/pos-device-reports/'.$this->id.'/photo');
     }
 }

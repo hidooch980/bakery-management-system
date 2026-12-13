@@ -48,7 +48,9 @@ class PosDeviceReport {
 
   /// تومان.
   final int charityAmount;
-  final String photoUrl;
+
+  /// null وقتی عکس بعد از ۳ ماه پاک شده است.
+  final String? photoUrl;
   final String? note;
   final DateTime? submittedAt;
 
@@ -57,7 +59,7 @@ class PosDeviceReport {
         reportDate: _date(j['report_date']) ?? DateTime.now(),
         breadCount: _int(j['bread_count']),
         charityAmount: _int(j['charity_amount']),
-        photoUrl: '${j['photo_url'] ?? ''}',
+        photoUrl: j['photo_url'] as String?,
         note: j['note'] as String?,
         submittedAt: _date(j['submitted_at']),
       );
@@ -70,6 +72,7 @@ class PosDeviceStatus {
     required this.report,
     required this.breadPrice,
     this.recentCharity = const {},
+    this.submittedDates = const {},
   });
 
   final DateTime targetDate;
@@ -80,6 +83,9 @@ class PosDeviceStatus {
 
   /// خیرات ثبت‌شدهٔ روزهای اخیر (تومان)، کلید تاریخ yyyy-mm-dd.
   final Map<String, int> recentCharity;
+
+  /// تاریخ‌هایی (yyyy-mm-dd) که گزارش دارند؛ برای جلوگیری از ارسال دوباره در «ارسال چندتایی».
+  final Set<String> submittedDates;
 
   bool get submitted => report != null;
 
@@ -100,6 +106,9 @@ class PosDeviceStatus {
                 (j['report'] as Map).cast<String, dynamic>())
             : null,
         breadPrice: _double(j['bread_price']),
+        submittedDates: {
+          for (final d in (j['submitted_dates'] as List? ?? const [])) '$d',
+        },
         recentCharity: {
           for (final r in (j['recent_charity'] as List? ?? const []))
             if (r is Map) '${r['report_date']}': _int(r['charity_amount']),

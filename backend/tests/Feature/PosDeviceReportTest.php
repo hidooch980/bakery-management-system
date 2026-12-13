@@ -15,6 +15,7 @@ use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -98,6 +99,8 @@ class PosDeviceReportTest extends TestCase
             ->assertJsonPath('data.report.charity_amount', 261000);
 
         $this->assertStringNotContainsString('card_bread', $res->getContent());
+        // «ارسال چندتایی» فقط تاریخ‌های ثبت‌شده را می‌گیرد.
+        $res->assertJsonPath('data.submitted_dates', ['2026-12-07']);
         $this->assertStringNotContainsString('790', $res->getContent());
     }
 
@@ -194,6 +197,33 @@ class PosDeviceReportTest extends TestCase
             ->assertJsonPath('data.summary.missing_or_mismatch_days', 2)
             ->assertJsonPath('data.summary.over_chane_days', 1);
         $this->assertEquals((7930000 - 261000) + (8630000 - 100000) + (1000000 - 50000), $res->json('data.summary.total_baker_payout'));
+    }
+
+    public function test_عکس_قدیمی‌تر_از_سه_ماه_پاک_می‌شود_و_عددها_می‌مانند(): void
+    {
+        $this->submit($this->seller, ['report_date' => '2026-09-01', 'bread_count' => 700, 'charity_amount' => 5000])->assertCreated();
+        $this->submit($this->seller, ['report_date' => '2026-12-07'])->assertCreated();
+        $old = PosDeviceReport::query()->whereDate('report_date', '2026-09-01')->first();
+        $fresh = PosDeviceReport::query()->whereDate('report_date', '2026-12-07')->first();
+        $oldPath = $old->photo_path;
+
+        $this->assertSame(0, Artisan::call('pos-device-reports:prune-photos'));
+
+        Storage::disk('local')->assertMissing($oldPath);
+        Storage::disk('local')->assertExists($fresh->photo_path);
+        $old->refresh();
+        $this->assertNull($old->photo_path);
+        $this->assertSame(700, $old->bread_count);
+        $this->assertSame(5000, $old->charity_amount);
+
+        $this->actingAs($this->admin)->getJson('/api/v1/pos-device-reports/'.$old->id.'/photo')->assertNotFound();
+        $res = $this->actingAs($this->admin)->getJson('/api/v1/pos-device-reports?from=2026-09-01&to=2026-09-01')->assertOk();
+        $this->assertNull($res->json('data.days.0.photo_url'));
+        $this->assertSame(700, $res->json('data.days.0.bread_count'));
+
+        // ویرایش گزارشی که عکسش دیگر نیست، بدون عکس تازه پذیرفته می‌شود.
+        $this->submit($this->seller, ['report_date' => '2026-09-01', 'bread_count' => 701], false)
+            ->assertOk()->assertJsonPath('data.photo_url', null);
     }
 
     public function test_دریافتی_نانوا_منفی_نمی‌شود(): void

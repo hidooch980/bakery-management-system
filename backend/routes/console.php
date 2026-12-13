@@ -43,6 +43,11 @@ Schedule::command('sanctum:prune-expired --hours=24')
 Schedule::command('idempotency:prune')
     ->dailyAt('04:20');
 
+// عکس گزارش دستگاه کارتخوان بعد از ۳ ماه پاک می‌شود؛ عددها می‌مانند.
+Schedule::command('pos-device-reports:prune-photos')
+    ->dailyAt('04:30')
+    ->withoutOverlapping();
+
 /*
  * Automatic alerts. Each one checks its own switch in «تنظیمات پیام‌ها»
  * and does nothing while it is off — which is how they all start.

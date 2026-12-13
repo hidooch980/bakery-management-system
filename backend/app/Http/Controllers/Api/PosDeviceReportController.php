@@ -26,6 +26,9 @@ class PosDeviceReportController extends Controller
 {
     use ApiResponse;
 
+    /** تاریخ‌های ثبت‌شدهٔ چند روز اخیر برای «ارسال چندتایی» (حدود دو ماه). */
+    public const SUBMITTED_DATES_DAYS = 62;
+
     /** روز هدف و اینکه گزارشش آمده یا نه. نان کارتخوانِ ثبت ما اینجا نمی‌آید. */
     public function status(): JsonResponse
     {
@@ -46,6 +49,13 @@ class PosDeviceReportController extends Controller
             'report' => $report ? PosDeviceReports::sellerJson($report) : null,
             'bread_price' => PosDeviceReports::breadPrice(),
             'recent_charity' => $recent,
+            // برای «ارسال چندتایی»: فقط تاریخ‌هایی که گزارش دارند، بدون هیچ عددی از ثبت ما.
+            'submitted_dates' => PosDeviceReport::query()
+                ->whereDate('report_date', '>=', $target->copy()->subDays(self::SUBMITTED_DATES_DAYS)->toDateString())
+                ->orderBy('report_date')
+                ->pluck('report_date')
+                ->map(fn ($d) => $d->toDateString())
+                ->values(),
             'currency' => Money::currency(),
         ]);
     }
@@ -103,7 +113,8 @@ class PosDeviceReportController extends Controller
         }
 
         $disk = Storage::disk('local');
-        if (! $disk->exists($report->photo_path)) {
+        // عکس بعد از ۳ ماه پاک می‌شود؛ عددها می‌مانند.
+        if ($report->photo_path === null || ! $disk->exists($report->photo_path)) {
             return $this->error('عکس پیدا نشد.', 404);
         }
 

@@ -10,6 +10,7 @@ import '../services/bakery_api.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import 'jalali_date_range.dart';
+import 'pos_device_batch_sheet.dart';
 
 /// گرفتن عکس؛ در آزمون جایگزین می‌شود.
 typedef PosPhotoPicker = Future<String?> Function(ImageSource source);
@@ -92,13 +93,35 @@ class _PosDeviceReportCardState extends State<PosDeviceReportCard> {
     }
   }
 
+  Future<void> _openBatch() async {
+    final status = _status;
+    if (status == null) return;
+    final saved = await PosDeviceBatchSheet.open(
+      context,
+      status: status,
+      onSubmit: (s) => widget.api.submitPosDeviceReport(
+        date: s.date,
+        breadCount: s.breadCount,
+        charityToman: s.charityToman,
+        photoPath: s.photoPath,
+      ),
+    );
+    if (saved != null && saved > 0) {
+      await _load();
+      if (mounted) {
+        showMessageSafe(context, persianDigits('$saved گزارش دستگاه ثبت شد.'));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final status = _status;
     if (status == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
-      child: PosDeviceReportRow(status: status, onOpen: _open),
+      child: PosDeviceReportRow(
+          status: status, onOpen: _open, onBatch: _openBatch),
     );
   }
 }
@@ -111,10 +134,13 @@ void showMessageSafe(BuildContext context, String text) {
 /// خود ردیف، جدا از بارگیری تا آزمون بتواند بکشدش.
 class PosDeviceReportRow extends StatelessWidget {
   const PosDeviceReportRow(
-      {super.key, required this.status, required this.onOpen});
+      {super.key, required this.status, required this.onOpen, this.onBatch});
 
   final PosDeviceStatus status;
   final VoidCallback onOpen;
+
+  /// «ارسال چندتایی»: چند روز با هم (مثلاً یک ماه).
+  final VoidCallback? onBatch;
 
   @override
   Widget build(BuildContext context) {
@@ -126,6 +152,35 @@ class PosDeviceReportRow extends StatelessWidget {
     final green = theme.brightness == Brightness.dark
         ? AppColors.successDark
         : AppColors.success;
+    final batch = onBatch == null
+        ? null
+        : TextButton(
+            key: const Key('pos-device-batch'),
+            onPressed: onBatch,
+            child: const Text('ارسال چندتایی'),
+          );
+
+    final title = Row(children: [
+      Icon(done ? Icons.check_circle_rounded : Icons.receipt_long_rounded,
+          size: IconSize.row, color: done ? green : scheme.onSurfaceVariant),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          persianDigits(done
+              ? 'گزارش دستگاه $day ثبت شد · ${report.breadCount} نان'
+              : 'گزارش دستگاه دیروز ($day)'),
+          style:
+              theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+        ),
+      ),
+      if (done)
+        TextButton(
+          key: const Key('pos-device-edit'),
+          onPressed: onOpen,
+          child: const Text('ویرایش'),
+        ),
+      if (done && batch != null) batch,
+    ]);
 
     return Container(
       key: const Key('pos-device-row'),
@@ -136,33 +191,24 @@ class PosDeviceReportRow extends StatelessWidget {
             : scheme.surfaceContainerHighest.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(Corner.control),
       ),
-      child: Row(children: [
-        Icon(done ? Icons.check_circle_rounded : Icons.receipt_long_rounded,
-            size: IconSize.row, color: done ? green : scheme.onSurfaceVariant),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            persianDigits(done
-                ? 'گزارش دستگاه $day ثبت شد · ${report.breadCount} نان'
-                : 'گزارش دستگاه دیروز ($day)'),
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(fontWeight: FontWeight.w600),
-          ),
-        ),
-        if (done)
-          TextButton(
-            key: const Key('pos-device-edit'),
-            onPressed: onOpen,
-            child: const Text('ویرایش'),
-          )
-        else
-          FilledButton.icon(
-            key: const Key('pos-device-send'),
-            onPressed: onOpen,
-            icon: const Icon(Icons.photo_camera_rounded, size: IconSize.button),
-            label: const Text('عکس بگیر و ارسال'),
-          ),
-      ]),
+      child: done
+          ? title
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              title,
+              const SizedBox(height: 6),
+              Row(children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    key: const Key('pos-device-send'),
+                    onPressed: onOpen,
+                    icon: const Icon(Icons.photo_camera_rounded,
+                        size: IconSize.button),
+                    label: const Text('عکس بگیر و ارسال'),
+                  ),
+                ),
+                if (batch != null) ...[const SizedBox(width: 6), batch],
+              ]),
+            ]),
     );
   }
 }
@@ -337,7 +383,9 @@ class _PosDeviceReportSheetState extends State<PosDeviceReportSheet> {
                 label: const Text('انتخاب از گالری'),
               ),
             ]),
-            if (_editingExisting && _photo == null)
+            if (_editingExisting &&
+                _photo == null &&
+                widget.status.report?.photoUrl != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text('عکس قبلی می‌ماند مگر عکس تازه بگیرید.',
