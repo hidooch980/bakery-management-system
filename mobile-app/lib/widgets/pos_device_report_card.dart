@@ -337,7 +337,9 @@ class _PosDeviceReportSheetState extends State<PosDeviceReportSheet> {
                 label: const Text('انتخاب از گالری'),
               ),
             ]),
-            if (_editingExisting && _photo == null)
+            if (_editingExisting &&
+                _photo == null &&
+                widget.status.report?.photoUrl != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text('عکس قبلی می‌ماند مگر عکس تازه بگیرید.',

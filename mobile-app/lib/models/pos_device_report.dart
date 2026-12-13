@@ -48,7 +48,9 @@ class PosDeviceReport {
 
   /// تومان.
   final int charityAmount;
-  final String photoUrl;
+
+  /// null وقتی عکس بعد از ۳ ماه پاک شده است.
+  final String? photoUrl;
   final String? note;
   final DateTime? submittedAt;
 
@@ -57,7 +59,7 @@ class PosDeviceReport {
         reportDate: _date(j['report_date']) ?? DateTime.now(),
         breadCount: _int(j['bread_count']),
         charityAmount: _int(j['charity_amount']),
-        photoUrl: '${j['photo_url'] ?? ''}',
+        photoUrl: j['photo_url'] as String?,
         note: j['note'] as String?,
         submittedAt: _date(j['submitted_at']),
       );

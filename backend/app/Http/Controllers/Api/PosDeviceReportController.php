@@ -103,7 +103,8 @@ class PosDeviceReportController extends Controller
         }
 
         $disk = Storage::disk('local');
-        if (! $disk->exists($report->photo_path)) {
+        // عکس بعد از ۳ ماه پاک می‌شود؛ عددها می‌مانند.
+        if ($report->photo_path === null || ! $disk->exists($report->photo_path)) {
             return $this->error('عکس پیدا نشد.', 404);
         }
 

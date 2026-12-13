@@ -189,6 +189,17 @@ void main() {
             'status': 'missing',
             'card_bread_count': 500
           },
+          // عکس بعد از ۳ ماه پاک شده: دکمهٔ عکس نمی‌آید.
+          {
+            'report_date': '2026-09-01',
+            'status': 'matched',
+            'id': 9,
+            'bread_count': 700,
+            'card_bread_count': 700,
+            'chane_count': 700,
+            'baker_payout': 7000000,
+            'photo_url': null
+          },
         ],
         'summary': {
           'total_device_bread': 1656,
@@ -205,7 +216,7 @@ void main() {
           persianDigits('1656'));
       expect(tester.widget<Text>(find.byKey(const Key('pos-kpi-payout'))).data,
           MoneyFormat.format(16299000, currency: Currency.rial));
-      expect(find.text('برابر'), findsOneWidget);
+      expect(find.text('برابر'), findsNWidgets(2));
       expect(find.text(persianDigits('+3')), findsOneWidget);
       expect(find.text('ارسال نشده'), findsOneWidget);
       expect(find.byIcon(Icons.image_outlined), findsNWidgets(2));
