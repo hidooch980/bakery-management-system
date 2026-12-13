@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Attendance;
 use App\Models\Bakery;
 use App\Models\ChaneEntry;
 use App\Models\DoughEntry;
+use App\Models\Holiday;
 use App\Models\Sale;
 use App\Models\SellerWarningRule;
 use App\Models\StaffAdjustment;
@@ -135,6 +137,89 @@ class SellerWarningRulesTest extends TestCase
         $this->artisan('sellers:rule-warnings')->assertSuccessful();
 
         $this->assertSame(0, StaffPenaltyRequest::count());
+    }
+
+    private function checkedInYesterday(string $time): void
+    {
+        $day = now()->subDay();
+        Attendance::create([
+            'user_id' => $this->seller->id,
+            'date' => $day->toDateString(),
+            'checked_in_at' => $day->copy()->setTimeFromTimeString($time),
+        ]);
+    }
+
+    private function lateShiftRule(): SellerWarningRule
+    {
+        $rule = $this->rule('late_shift');
+        $rule->update(['threshold' => 15, 'is_active' => true]);
+
+        return $rule;
+    }
+
+    public function test_a_late_attendance_check_in_files_the_late_shift_warning(): void
+    {
+        $this->lateShiftRule();
+        Bakery::first()->update(['baking_start_deadline' => '06:00']);
+        $this->checkedInYesterday('06:41:07'); // 41 minutes after 06:00
+
+        $this->artisan('sellers:rule-warnings')->assertSuccessful();
+        $this->artisan('sellers:rule-warnings')->assertSuccessful();
+
+        $this->assertSame(1, StaffPenaltyRequest::count());
+        $this->assertStringContainsString('41 دقیقه', StaffPenaltyRequest::firstOrFail()->note);
+    }
+
+    public function test_an_attendance_check_in_on_time_or_within_the_allowance_files_nothing(): void
+    {
+        $this->lateShiftRule();
+        Bakery::first()->update(['baking_start_deadline' => '06:00']);
+
+        $this->checkedInYesterday('05:50:41');
+        $this->artisan('sellers:rule-warnings')->assertSuccessful();
+        $this->assertSame(0, StaffPenaltyRequest::count());
+
+        Attendance::query()->delete();
+        $this->checkedInYesterday('06:15:00'); // exactly the 15 allowed minutes
+        $this->artisan('sellers:rule-warnings')->assertSuccessful();
+        $this->assertSame(0, StaffPenaltyRequest::count());
+    }
+
+    public function test_the_attendance_deadline_follows_the_bakery_setting(): void
+    {
+        $this->lateShiftRule();
+        Bakery::first()->update(['baking_start_deadline' => '06:30']);
+        $this->checkedInYesterday('06:41:07'); // 11 minutes after 06:30
+
+        $this->artisan('sellers:rule-warnings')->assertSuccessful();
+
+        $this->assertSame(0, StaffPenaltyRequest::count());
+    }
+
+    public function test_a_late_check_in_on_a_holiday_files_nothing(): void
+    {
+        $this->lateShiftRule();
+        Holiday::create(['date' => now()->subDay()->toDateString(), 'title' => 'تعطیلی', 'type' => 'shop']);
+        $this->checkedInYesterday('09:00:00');
+
+        $this->artisan('sellers:rule-warnings')->assertSuccessful();
+
+        $this->assertSame(0, StaffPenaltyRequest::count());
+    }
+
+    public function test_a_day_late_in_both_work_start_and_attendance_is_counted_once_at_the_larger_lateness(): void
+    {
+        $this->lateShiftRule();
+        Bakery::first()->update(['baking_start_deadline' => '06:00']);
+        $this->lateYesterday(20);
+        $this->checkedInYesterday('06:40:00');
+
+        $this->artisan('sellers:rule-warnings')->assertSuccessful();
+
+        $this->assertSame(1, StaffPenaltyRequest::count());
+        $note = StaffPenaltyRequest::firstOrFail()->note;
+        $this->assertStringContainsString('40 دقیقه', $note);
+        $this->assertStringNotContainsString('60 دقیقه', $note);
     }
 
     public function test_approving_a_rule_warning_records_a_note_not_an_amount(): void
