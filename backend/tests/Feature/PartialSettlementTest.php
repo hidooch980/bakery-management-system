@@ -91,6 +91,43 @@ class PartialSettlementTest extends TestCase
             ->assertJsonPath('data.total', 500_000);
     }
 
+    public function test_open_shortages_come_back_one_row_per_day_newest_first(): void
+    {
+        $older = $this->sale(0);
+        $older->forceFill(['shortfall_count' => 10, 'shortfall_amount' => 50_000, 'created_at' => now()->subDays(2)])->saveQuietly();
+
+        $today = $this->sale(0);
+        $today->forceFill(['shortfall_count' => 4, 'shortfall_amount' => 20_000])->saveQuietly();
+        $again = $this->sale(0);
+        $again->forceFill(['shortfall_count' => 6, 'shortfall_amount' => 30_000])->saveQuietly();
+
+        // A sale with no shortage adds no row.
+        $this->sale(100_000);
+
+        $days = $this->actingAs($this->seller, 'sanctum')
+            ->getJson('/api/v1/settlement-requests/settleable')
+            ->assertOk()
+            ->assertJsonCount(2, 'data.shortage_days')
+            ->json('data.shortage_days');
+
+        $this->assertSame(now()->toDateString(), $days[0]['date']);
+        $this->assertSame(10, $days[0]['loaves']);
+        $this->assertSame(50_000, (int) $days[0]['amount']);
+        $this->assertSame(now()->subDays(2)->toDateString(), $days[1]['date']);
+        $this->assertSame(10, $days[1]['loaves']);
+        $this->assertNotEmpty($days[1]['amount_formatted']);
+    }
+
+    public function test_a_seller_with_no_shortage_gets_an_empty_list(): void
+    {
+        $this->sale(300_000);
+
+        $this->actingAs($this->seller, 'sanctum')
+            ->getJson('/api/v1/settlement-requests/settleable')
+            ->assertOk()
+            ->assertJsonCount(0, 'data.shortage_days');
+    }
+
     public function test_settling_a_chosen_sale_asks_for_that_much_only(): void
     {
         $first = $this->sale(300_000);

@@ -12,6 +12,7 @@ use App\Support\SellerSettlement;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 /**
  * The seller's side of settling up. They say they have handed the money
@@ -269,8 +270,9 @@ class SettlementRequestController extends Controller
     {
         $seller = $request->user();
 
-        $lines = SellerSettlement::outstandingSales($seller)
-            ->get()
+        $sales = SellerSettlement::outstandingSales($seller)->get();
+
+        $lines = $sales
             ->map(fn (Sale $sale) => [
                 'id' => $sale->id,
                 'amount' => Money::convert($sale->seller_account_amount),
@@ -295,7 +297,36 @@ class SettlementRequestController extends Controller
             'lines' => $lines,
             'total' => Money::convert((float) $lines->sum('amount')),
             'total_formatted' => Money::format((float) $lines->sum('amount')),
+            // «کسری‌های روزانه»: the bread nobody paid for, still open, one
+            // row per day, newest first. Worked out here so the phone only
+            // draws it.
+            'shortage_days' => $this->shortageDays($sales),
         ]);
+    }
+
+    /**
+     * @param  Collection<int, Sale>  $sales
+     * @return array<int, array<string, mixed>>
+     */
+    private function shortageDays($sales): array
+    {
+        return $sales
+            ->filter(fn (Sale $sale) => $sale->open_shortfall > 0)
+            ->groupBy(fn (Sale $sale) => $sale->created_at->toDateString())
+            ->map(function ($day, string $date) {
+                $amount = (float) $day->sum('open_shortfall');
+
+                return [
+                    'date' => $date,
+                    'date_display' => AppCalendar::date($day->first()->created_at),
+                    'loaves' => (int) $day->sum('shortfall_count'),
+                    'amount' => Money::convert($amount),
+                    'amount_formatted' => Money::format($amount),
+                ];
+            })
+            ->sortByDesc('date')
+            ->values()
+            ->all();
     }
 
     /**

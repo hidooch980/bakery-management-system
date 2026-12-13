@@ -8,6 +8,7 @@ import '../services/bakery_api.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import 'common.dart';
+import 'daily_shortages.dart';
 import '../screens/shared/seller_ledger_screen.dart';
 
 /// What the seller still answers for, shown to them rather than only to the
@@ -29,6 +30,10 @@ class _SellerAccountCardState extends State<SellerAccountCard> {
   SellerAccount? _account;
   SettlementRequest? _pending;
   SettlementRequest? _lastRejected;
+
+  /// Open shortages by day. Empty when there are none, or when the list
+  /// could not be read: the card is whole without it.
+  List<DailyShortage> _shortages = const [];
   bool _expanded = false;
   bool _sending = false;
 
@@ -40,13 +45,20 @@ class _SellerAccountCardState extends State<SellerAccountCard> {
 
   Future<void> _load() async {
     try {
+      // Asked for together with the account, and never allowed to take the
+      // card down with it: the daily list is an explanation, not the figure.
+      final shortagesCall = widget.api
+          .dailyShortages()
+          .catchError((Object _) => <DailyShortage>[]);
       final account = await widget.api.myAccount();
       final requests = await widget.api.settlementRequests();
+      final shortages = await shortagesCall;
 
       if (!mounted) return;
 
       setState(() {
         _account = account;
+        _shortages = shortages;
         _pending = requests.pending;
         // A rejection is worth showing until the seller acts on it, so
         // they know why the account did not clear.
@@ -192,7 +204,9 @@ class _SellerAccountCardState extends State<SellerAccountCard> {
               value: account.differenceFormatted,
               isProblem: true,
             ),
-          if (account.hasShortfall)
+          // The daily list below says the same loaves day by day, so the
+          // total is not said twice.
+          if (account.hasShortfall && _shortages.isEmpty)
             _AccountLine(
               icon: Icons.remove_shopping_cart_rounded,
               label: 'کسری ${account.shortfallCount} نان',
@@ -280,6 +294,11 @@ class _SellerAccountCardState extends State<SellerAccountCard> {
                 ),
           ],
 
+          // The settlement sits right under what it settles.
+          if (_shortages.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            DailyShortagesList(days: _shortages),
+          ],
           const SizedBox(height: 8),
           if (_pending != null)
             _PendingNotice(request: _pending!)
