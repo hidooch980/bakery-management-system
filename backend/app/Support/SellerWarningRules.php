@@ -2,7 +2,9 @@
 
 namespace App\Support;
 
+use App\Models\Attendance;
 use App\Models\CashCount;
+use App\Models\Holiday;
 use App\Models\Sale;
 use App\Models\SellerWarningRule;
 use App\Models\StaffPenaltyRequest;
@@ -78,8 +80,15 @@ class SellerWarningRules
                 return $short > $t ? 'کسری '.Money::format($short).' — سقف '.Money::format($t) : null;
 
             case 'late_shift':
-                $late = (int) WorkStart::query()->where('user_id', $seller->id)
-                    ->whereDate('date', $day->toDateString())->where('is_late', true)->max('late_minutes');
+                // The old «شروع پخت» tick (work_starts) is kept for older
+                // records; the daily attendance check-in is what the shop
+                // actually records now. One day counts once: the larger of
+                // the two, never their sum.
+                $late = max(
+                    (int) WorkStart::query()->where('user_id', $seller->id)
+                        ->whereDate('date', $day->toDateString())->where('is_late', true)->max('late_minutes'),
+                    self::attendanceLateMinutes($seller, $day),
+                );
 
                 return $late > $t ? $late.' دقیقه تأخیر (مجاز '.(int) $t.' دقیقه)' : null;
 
@@ -108,6 +117,33 @@ class SellerWarningRules
         }
 
         return null;
+    }
+
+    /**
+     * How many minutes after the baking-start deadline the seller checked
+     * in that day, from the attendance sheet; 0 when on time, not checked
+     * in, or on a holiday (a closed day has nothing to be late for, as
+     * WorkStart::record decides it).
+     *
+     * The attendance sheet stores no lateness of its own, so it is measured
+     * the way the seller's «شروع پخت» tick was: against the bakery's
+     * baking_start_deadline (06:00 when unset).
+     */
+    private static function attendanceLateMinutes(User $seller, Carbon $day): int
+    {
+        $date = $day->toDateString();
+        $in = Attendance::query()->where('user_id', $seller->id)
+            ->whereDate('date', $date)->min('checked_in_at');
+        if ($in === null || Holiday::query()->whereDate('date', $date)->exists()) {
+            return 0;
+        }
+
+        $tz = config('app.timezone');
+        $at = Carbon::parse($in, $tz)->timezone($tz);
+        [$hour, $minute] = array_map('intval', explode(':', WorkStart::deadlineFor(WorkStart::BAKING)));
+        $cutoff = $at->copy()->setTime($hour, $minute, 0);
+
+        return $at->greaterThan($cutoff) ? (int) floor($cutoff->diffInSeconds($at) / 60) : 0;
     }
 
     /**
