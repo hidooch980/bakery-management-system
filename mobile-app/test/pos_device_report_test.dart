@@ -5,6 +5,8 @@ import 'package:bakery_app/models/owner_home.dart';
 import 'package:bakery_app/models/pos_device_report.dart';
 import 'package:bakery_app/screens/admin/owner_home_tab.dart';
 import 'package:bakery_app/utils/formatters.dart';
+import 'package:bakery_app/services/api_client.dart';
+import 'package:bakery_app/widgets/pos_device_batch_sheet.dart';
 import 'package:bakery_app/widgets/pos_device_report_card.dart';
 import 'package:bakery_app/widgets/pos_device_report_section.dart';
 
@@ -274,6 +276,115 @@ void main() {
           }),
           onTask: (_) {})));
       expect(find.textContaining('هنوز ارسال نشده'), findsOneWidget);
+    });
+  });
+
+  group('ارسال چندتایی', () {
+    final today = DateTime(2026, 12, 8);
+
+    test('تاریخ و تعداد لازم، تاریخ تکراری و ثبت‌شده و امروز پذیرفته نیست', () {
+      final errors = validatePosBatch([
+        (date: null, breadCount: 10),
+        (date: DateTime(2026, 12, 1), breadCount: null),
+        (date: DateTime(2026, 12, 2), breadCount: 5),
+        (date: DateTime(2026, 12, 2), breadCount: 6),
+        (date: DateTime(2026, 12, 5), breadCount: 7),
+        (date: DateTime(2026, 12, 8), breadCount: 8),
+        (date: DateTime(2026, 12, 3), breadCount: 9),
+      ], submittedDates: {
+        '2026-12-05'
+      }, today: today);
+
+      expect(errors[0], contains('تاریخ'));
+      expect(errors[1], contains('تعداد نان'));
+      expect(errors.containsKey(2), isFalse);
+      expect(errors[3], contains('ردیف'));
+      expect(errors[4], contains('ثبت شده'));
+      expect(errors[5], contains('پیش از امروز'));
+      expect(errors.containsKey(6), isFalse);
+    });
+
+    test('وضعیت تاریخ‌های ثبت‌شده را می‌خواند', () {
+      final s = PosDeviceStatus.fromJson({
+        'target_date': '2026-12-07',
+        'submitted_dates': ['2026-12-01', '2026-12-05'],
+      });
+      expect(s.submittedDates, {'2026-12-01', '2026-12-05'});
+    });
+
+    testWidgets('ردیف فروشنده دکمهٔ «ارسال چندتایی» دارد', (tester) async {
+      var batch = false;
+      await tester.pumpWidget(_host(PosDeviceReportRow(
+          status: _status(), onOpen: () {}, onBatch: () => batch = true)));
+      await tester.tap(find.text('ارسال چندتایی'));
+      expect(batch, isTrue);
+    });
+
+    testWidgets('ردیف‌ها یکی‌یکی فرستاده می‌شوند و ردیف ردشده با پیامش می‌ماند',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final sent = <PosDeviceSubmission>[];
+      await tester.pumpWidget(_host(PosDeviceBatchSheet(
+        status: _status(),
+        today: today,
+        picker: () async => ['/tmp/a.jpg', '/tmp/b.jpg'],
+        onSubmit: (s) async {
+          if (s.breadCount == 999) throw ApiException('عکس خراب است.');
+          sent.add(s);
+          return null;
+        },
+      )));
+
+      await tester.tap(find.byKey(const Key('pos-batch-pick')));
+      await tester.pump();
+      expect(find.byKey(const Key('pos-batch-row-1')), findsOneWidget);
+
+      // بدون تاریخ ثبت نمی‌شود.
+      await tester.tap(find.byKey(const Key('pos-batch-submit')));
+      await tester.pump();
+      expect(sent, isEmpty);
+      expect(find.text('تاریخ را انتخاب کنید.'), findsNWidgets(2));
+    });
+
+    testWidgets(
+        'ثبت همه: ردیف پذیرفته‌شده می‌رود و ردیف ردشده با پیام سرور می‌ماند',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final sent = <PosDeviceSubmission>[];
+      final ok = PosBatchEntry('/tmp/a.jpg')
+        ..date = DateTime(2026, 12, 2)
+        ..bread.text = '780'
+        ..charity.text = '2610000';
+      final bad = PosBatchEntry('/tmp/b.jpg')
+        ..date = DateTime(2026, 12, 3)
+        ..bread.text = '999';
+      await tester.pumpWidget(_host(PosDeviceBatchSheet(
+        status: _status(),
+        today: today,
+        initialEntries: [ok, bad],
+        picker: () async => [],
+        onSubmit: (s) async {
+          if (s.breadCount == 999) throw ApiException('عکس خراب است.');
+          sent.add(s);
+          return null;
+        },
+      )));
+
+      await tester.tap(find.byKey(const Key('pos-batch-submit')));
+      await tester.pumpAndSettle();
+
+      expect(sent, hasLength(1));
+      expect(ymd(sent.single.date), '2026-12-02');
+      expect(sent.single.breadCount, 780);
+      expect(sent.single.charityToman, 261000);
+      expect(sent.single.photoPath, '/tmp/a.jpg');
+      expect(find.text('عکس خراب است.'), findsOneWidget);
+      expect(find.byKey(const Key('pos-batch-row-1')), findsNothing);
+      expect(find.byKey(const Key('pos-batch-notice')), findsOneWidget);
     });
   });
 }

@@ -72,6 +72,7 @@ class PosDeviceStatus {
     required this.report,
     required this.breadPrice,
     this.recentCharity = const {},
+    this.submittedDates = const {},
   });
 
   final DateTime targetDate;
@@ -82,6 +83,9 @@ class PosDeviceStatus {
 
   /// خیرات ثبت‌شدهٔ روزهای اخیر (تومان)، کلید تاریخ yyyy-mm-dd.
   final Map<String, int> recentCharity;
+
+  /// تاریخ‌هایی (yyyy-mm-dd) که گزارش دارند؛ برای جلوگیری از ارسال دوباره در «ارسال چندتایی».
+  final Set<String> submittedDates;
 
   bool get submitted => report != null;
 
@@ -102,6 +106,9 @@ class PosDeviceStatus {
                 (j['report'] as Map).cast<String, dynamic>())
             : null,
         breadPrice: _double(j['bread_price']),
+        submittedDates: {
+          for (final d in (j['submitted_dates'] as List? ?? const [])) '$d',
+        },
         recentCharity: {
           for (final r in (j['recent_charity'] as List? ?? const []))
             if (r is Map) '${r['report_date']}': _int(r['charity_amount']),

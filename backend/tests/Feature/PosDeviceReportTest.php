@@ -99,6 +99,8 @@ class PosDeviceReportTest extends TestCase
             ->assertJsonPath('data.report.charity_amount', 261000);
 
         $this->assertStringNotContainsString('card_bread', $res->getContent());
+        // «ارسال چندتایی» فقط تاریخ‌های ثبت‌شده را می‌گیرد.
+        $res->assertJsonPath('data.submitted_dates', ['2026-12-07']);
         $this->assertStringNotContainsString('790', $res->getContent());
     }
 
