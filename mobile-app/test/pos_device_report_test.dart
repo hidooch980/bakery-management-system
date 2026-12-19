@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:bakery_app/models/owner_home.dart';
@@ -385,6 +386,82 @@ void main() {
       expect(find.text('عکس خراب است.'), findsOneWidget);
       expect(find.byKey(const Key('pos-batch-row-1')), findsNothing);
       expect(find.byKey(const Key('pos-batch-notice')), findsOneWidget);
+    });
+
+    test('پیام خطای دوربین و گالری برای کدهای مختلف روشن است', () {
+      expect(
+        posPhotoPickErrorMessage(
+          PlatformException(code: 'camera_access_denied'),
+          isCamera: true,
+        ),
+        contains('دسترسی به دوربین بسته است'),
+      );
+      expect(
+        posPhotoPickErrorMessage(
+          PlatformException(code: 'no_available_camera'),
+          isCamera: true,
+        ),
+        contains('دوربین روی این گوشی در دسترس نیست'),
+      );
+      expect(
+        posPhotoPickErrorMessage(
+          PlatformException(code: 'photo_access_denied'),
+          isCamera: false,
+        ),
+        contains('دسترسی به گالری بسته است'),
+      );
+      expect(
+        posPhotoPickErrorMessage(
+          PlatformException(code: 'already_active'),
+          isCamera: true,
+        ),
+        contains('همین الان باز است'),
+      );
+      expect(
+        posPhotoPickErrorMessage(Exception('boom'), isCamera: true),
+        contains('دوربین باز نشد'),
+      );
+    });
+
+    testWidgets('خطای باز نشدن دوربین همان زیر دکمهٔ دوربین نشان داده می‌شود',
+        (tester) async {
+      var attempt = 0;
+      await tester.pumpWidget(_host(PosDeviceReportSheet(
+        status: _status(),
+        onSubmit: (_) async => null,
+        picker: (_) async {
+          attempt++;
+          if (attempt == 1) {
+            throw PlatformException(code: 'camera_access_denied');
+          }
+          return '/tmp/ok.jpg';
+        },
+      )));
+
+      await tester.tap(find.byKey(const Key('pos-device-camera')));
+      await tester.pump();
+      expect(find.byKey(const Key('pos-device-photo-error')), findsOneWidget);
+      expect(find.textContaining('دسترسی به دوربین بسته است'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('pos-device-gallery')));
+      await tester.pump();
+      expect(find.byKey(const Key('pos-device-photo-error')), findsNothing);
+    });
+
+    testWidgets('خطای گالری در ارسال چندتایی پیام روشن نشان می‌دهد',
+        (tester) async {
+      await tester.pumpWidget(_host(PosDeviceBatchSheet(
+        status: _status(),
+        today: today,
+        picker: () async =>
+            throw PlatformException(code: 'photo_access_denied'),
+        onSubmit: (_) async => null,
+      )));
+
+      await tester.tap(find.byKey(const Key('pos-batch-pick')));
+      await tester.pump();
+      expect(find.byKey(const Key('pos-batch-notice')), findsOneWidget);
+      expect(find.textContaining('دسترسی به گالری بسته است'), findsOneWidget);
     });
   });
 }

@@ -125,6 +125,7 @@ class PosDeviceBatchSheet extends StatefulWidget {
 
 class _PosDeviceBatchSheetState extends State<PosDeviceBatchSheet> {
   final List<PosBatchEntry> _rows = [];
+  bool _picking = false;
   bool _saving = false;
   int _saved = 0;
   String? _notice;
@@ -149,6 +150,11 @@ class _PosDeviceBatchSheetState extends State<PosDeviceBatchSheet> {
   }
 
   Future<void> _pick() async {
+    if (_picking || _saving) return;
+    setState(() {
+      _picking = true;
+      _notice = null;
+    });
     try {
       final paths = await widget.picker();
       if (!mounted) return;
@@ -160,8 +166,12 @@ class _PosDeviceBatchSheetState extends State<PosDeviceBatchSheet> {
                 'حداکثر $posBatchMaxPhotos عکس؛ بقیه کنار گذاشته شد.')
             : null;
       });
-    } catch (_) {
-      if (mounted) setState(() => _notice = 'گالری باز نشد.');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _notice = posPhotoPickErrorMessage(e, isCamera: false));
+      }
+    } finally {
+      if (mounted) setState(() => _picking = false);
     }
   }
 
@@ -262,7 +272,9 @@ class _PosDeviceBatchSheetState extends State<PosDeviceBatchSheet> {
             OutlinedButton.icon(
               key: const Key('pos-batch-pick'),
               onPressed:
-                  _saving || _rows.length >= posBatchMaxPhotos ? null : _pick,
+                  _saving || _picking || _rows.length >= posBatchMaxPhotos
+                      ? null
+                      : _pick,
               icon: const Icon(Icons.photo_library_outlined,
                   size: IconSize.button),
               label: Text(_rows.isEmpty

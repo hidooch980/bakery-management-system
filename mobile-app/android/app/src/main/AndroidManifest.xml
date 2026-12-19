@@ -1,7 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Talks to the bakery API and downloads update APKs from GitHub Releases. -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Camera capture is delegated to the system camera app via
+         ACTION_IMAGE_CAPTURE (image_picker). Declaring CAMERA here forces
+         runtime CAMERA permission checks and blocks launch when denied. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- Fingerprint and face unlock. Not required hardware: the app falls
          back to the password form on a device without a sensor. -->
@@ -73,6 +75,21 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.INSTALL_PACKAGE"/>
+        </intent>
+
+        <!-- Android 11+ package visibility for image_picker: without
+             IMAGE_CAPTURE here, queryIntentActivities returns empty and the
+             camera app never receives URI permission to write the photo. -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT"/>
+            <data android:mimeType="image/*"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.PICK"/>
+            <data android:mimeType="image/*"/>
         </intent>
     </queries>
 </manifest>
