@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:bakery_app/screens/admin/admin_overview_tab.dart';
+import 'package:bakery_app/screens/admin/owner_home_tab.dart';
 import 'package:bakery_app/screens/admin/admin_warehouse_tab.dart';
 import 'package:bakery_app/services/api_client.dart';
 import 'package:bakery_app/services/bakery_api.dart';
@@ -129,23 +129,10 @@ void main() {
     expect(find.byType(ErrorBox), findsOneWidget);
   });
 
-  testWidgets('a broken chane board leaves the overview standing',
-      (tester) async {
-    // به کادر خطا نگاه می‌کنیم نه به متنی در دل صفحه: تب یک ListView است
-    // و چیزی که پایین‌تر از لبهٔ صفحه باشد اصلاً ساخته نمی‌شود، پس
-    // نبودنِ یک نوشته چیزی دربارهٔ سالم بودن صفحه نمی‌گوید.
-    wire.broken.add('/chane-board');
+  testWidgets('owner home failing is still an error', (tester) async {
+    wire.broken.add('/owner-home');
 
-    await show(tester, AdminOverviewTab(api: api, bakery: null));
-
-    expect(find.byType(ErrorBox), findsNothing);
-  });
-
-  testWidgets('the dashboard failing is still an error', (tester) async {
-    // داشبورد خودِ صفحه است: اگر این نیاید چیزی برای نشان دادن نمانده.
-    wire.broken.add('/reports/dashboard');
-
-    await show(tester, AdminOverviewTab(api: api, bakery: null));
+    await show(tester, OwnerHomeTab(api: api));
 
     expect(find.byType(ErrorBox), findsOneWidget);
   });

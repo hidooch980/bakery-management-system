@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Attendance;
 use App\Models\Bakery;
 use App\Models\ChaneEntry;
 use App\Models\DoughEntry;
@@ -246,5 +247,30 @@ class OwnerHomeTest extends TestCase
             ->assertSee('علت کسری را بررسی کنید')
             ->assertSee('/admin/reports/yield', false)
             ->assertDontSee('باز کن');
+    }
+
+    public function test_حضور_امروز_صف_کاری_و_آرد_پاششی_در_خانه_می‌آید(): void
+    {
+        $this->day(1, 10, 800, 600);
+        // آرد پاششی روز قبل (۲۰ کیلو = ۰٫۵ کیسه ۴۰ کیلویی)
+        $this->flourBags(50);
+        $flour = InventoryItem::ofKey(InventoryItem::FLOUR);
+        $sprayMove = $flour->move('out', 20, 'spray');
+        $sprayMove->forceFill(['created_at' => now()->subDay()->setTime(10, 0)])->saveQuietly();
+        // حضور امروز برای فروشنده
+        Attendance::create([
+            'user_id' => $this->seller->id,
+            'date' => now()->toDateString(),
+            'checked_in_at' => now(),
+        ]);
+        // خمیر دیروز چانه شده؛ فقط یک خمیر تازه در صف انتظار بماند
+        DoughEntry::query()->update(['status' => 'completed']);
+        DoughEntry::create(['user_id' => $this->seller->id, 'bag_count' => 2, 'status' => 'pending']);
+
+        $home = $this->home();
+
+        $this->assertSame(['present' => 1, 'active' => 2], $home['attendance']);
+        $this->assertSame(['pending_dough' => 1, 'pending_chane' => 0], $home['queue']);
+        $this->assertSame('پاششی ۰٫۵', $home['path']['steps'][0]['note']);
     }
 }

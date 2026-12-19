@@ -7,6 +7,8 @@ import '../../widgets/common.dart';
 import '../../widgets/admin_detail_group.dart';
 import 'advance_requests_section.dart';
 import 'penalty_requests_section.dart';
+import 'reports/report_links.dart';
+import 'seller_page_screen.dart';
 import 'seller_warning_rules_section.dart';
 import 'lateness_report_section.dart';
 import 'salary_requests_section.dart';
@@ -163,6 +165,32 @@ class _AdminStaffTabState extends State<AdminStaffTab> {
                       from: _date(
                           DateTime.now().subtract(const Duration(days: 29))),
                       to: _date(DateTime.now()))),
+              const SizedBox(height: 16),
+              ReportLinksSection(
+                api: widget.api,
+                title: 'گزارش‌های کارکنان و فروشندگان',
+                items: [
+                  ReportLinkItem(
+                    tileKey: const ValueKey('report-seller-page'),
+                    title: 'فروشنده',
+                    subtitle: 'مانده، کسری و روزهای اخیر هر فروشنده',
+                    icon: Icons.person_pin_rounded,
+                    pageBuilder: (_) => SellerPageScreen(api: widget.api),
+                  ),
+                  const ReportLinkItem(
+                    reportKey: 'sellers',
+                    title: 'گزارش فروشندگان',
+                    subtitle: 'هر فروشنده: نان، مبلغ، کسری، تسویه و ماندهٔ حساب',
+                    icon: Icons.storefront_rounded,
+                  ),
+                  const ReportLinkItem(
+                    reportKey: 'staff',
+                    title: 'گزارش کارکنان',
+                    subtitle: 'حضور، غیبت، تأخیر، جریمه، مساعده و حقوق — هر نفر در هر دوره',
+                    icon: Icons.people_alt_rounded,
+                  ),
+                ],
+              ),
             ]),
       );
 }

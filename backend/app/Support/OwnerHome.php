@@ -6,7 +6,10 @@ use App\Filament\Pages\DieselMonthlyReport;
 use App\Filament\Pages\Reports\YieldReportPage;
 use App\Filament\Resources\FlourAllocationResource;
 use App\Filament\Resources\InventoryItemResource;
+use App\Models\Attendance;
+use App\Models\ChaneEntry;
 use App\Models\DieselAllocation;
+use App\Models\DoughEntry;
 use App\Models\FlourAllocationPeriod;
 use App\Models\Holiday;
 use App\Models\InventoryItem;
@@ -91,6 +94,9 @@ final class OwnerHome
                 'steps' => $day['has_data'] ? self::steps($day, $before, $shortLimit) : [],
                 'trend' => self::trend($now),
             ],
+            // حضور امروز و صف کاری؛ در کارت «از آرد تا نان» جمع‌وجور نشان داده می‌شوند.
+            'attendance' => self::attendance($today),
+            'queue' => self::queue(),
             'tasks' => array_slice(array_values(array_filter([
                 // فقط وقتی فروشنده باری بی‌قیمت ثبت کرده باشد.
                 SellerDelivery::ownerTask($now),
@@ -109,6 +115,24 @@ final class OwnerHome
             ],
             'currency' => Money::currency(),
             'currency_label' => Money::label(),
+        ];
+    }
+
+    /** حضور امروز در برابر کارکنان فعال. */
+    private static function attendance(Carbon $today): array
+    {
+        return [
+            'present' => Attendance::where('date', $today->toDateString())->count(),
+            'active' => User::ofCurrentBakery()->where('is_active', true)->count(),
+        ];
+    }
+
+    /** صف کاریِ در انتظار؛ در اپ فقط وقتی پر است نشان داده می‌شود. */
+    private static function queue(): array
+    {
+        return [
+            'pending_dough' => DoughEntry::pending()->count(),
+            'pending_chane' => ChaneEntry::pending()->count(),
         ];
     }
 
@@ -300,9 +324,12 @@ final class OwnerHome
         $yieldFell = $day['per_bag'] !== null && ($before['per_bag'] ?? null) !== null
             && -self::YIELD_CHANGE_PER_BAG >= $day['per_bag'] - $before['per_bag'];
 
+        $sprayBags = Ledger::flourSplit($day['from'], $day['to'])['spray_bags'] ?? 0.0;
+        $sprayNote = $sprayBags > 0 ? 'پاششی '.Fa::number($sprayBags, 1) : null;
+
         return [
             ['key' => 'flour', 'label' => 'آرد خمیرگیری', 'value' => Fa::number($day['bags'], 1),
-                'unit' => 'کیسه', 'note' => null, 'tone' => null],
+                'unit' => 'کیسه', 'note' => $sprayNote, 'tone' => null],
             ['key' => 'chane', 'label' => 'چانه', 'value' => Fa::number($day['chane']), 'unit' => null,
                 'note' => $day['per_bag'] === null ? null : Fa::number($day['per_bag'], 1).' در کیسه',
                 'tone' => $yieldFell ? 'warn' : null],

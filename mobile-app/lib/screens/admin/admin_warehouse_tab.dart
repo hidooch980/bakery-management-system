@@ -14,6 +14,7 @@ import '../shared/deliveries_screen.dart';
 import '../shared/purchase_sheet.dart';
 import 'admin_home_screen.dart';
 import 'diesel_section.dart';
+import 'reports/report_links.dart';
 import 'monthly_quota_button.dart';
 import 'inventory_entries_sheet.dart';
 import 'stock_count_sheet.dart';
@@ -262,6 +263,31 @@ class _AdminWarehouseTabState extends State<AdminWarehouseTab> {
                     api: widget.api,
                     onSaved: _reload),
               ],
+              const SizedBox(height: 18),
+              ReportLinksSection(
+                api: widget.api,
+                title: 'گزارش‌های انبار و تولید',
+                items: const [
+                  ReportLinkItem(
+                    reportKey: 'warehouse',
+                    title: 'گزارش انبار',
+                    subtitle: 'آرد، نمک، خمیرمایه و گازوئیل: اول دوره، ورود، خروج، آخر دوره',
+                    icon: Icons.warehouse_rounded,
+                  ),
+                  ReportLinkItem(
+                    reportKey: 'yield',
+                    title: 'بازده و ضایعات',
+                    subtitle: 'چانه در هر کیسه در برابر فرمول، کسری، منزل، خیرات و ضایعات',
+                    icon: Icons.bakery_dining_rounded,
+                  ),
+                  ReportLinkItem(
+                    reportKey: 'partners',
+                    title: 'همکاران',
+                    subtitle: 'آرد امانی هر همکار در بازه و صورت‌حساب با ماندهٔ در جریان',
+                    icon: Icons.handshake_rounded,
+                  ),
+                ],
+              ),
             ],
           );
         },
