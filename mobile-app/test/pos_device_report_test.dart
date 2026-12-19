@@ -464,4 +464,145 @@ void main() {
       expect(find.textContaining('دسترسی به گالری بسته است'), findsOneWidget);
     });
   });
+
+  testWidgets('خواندن خودکار عکس، تاریخ و تعداد نان و خیرات را پر و تأیید ریاضی می‌کند',
+      (tester) async {
+    PosDeviceSubmission? sent;
+    await tester.pumpWidget(_host(PosDeviceReportSheet(
+      status: _status(),
+      picker: (_) async => '/tmp/azar06.jpg',
+      onParsePhoto: (_) async => PosPhotoParseResult(
+        reportDate: DateTime(2026, 11, 27),
+        breadCount: 793,
+        charityRial: 2610000,
+        charityToman: 261000,
+        totalPaidRial: 79300000,
+        bakerPayoutRial: 76690000,
+        mathVerified: true,
+      ),
+      onSubmit: (s) async {
+        sent = s;
+        return null;
+      },
+    )));
+
+    await tester.tap(find.byKey(const Key('pos-device-camera')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('pos-ocr-verified')), findsOneWidget);
+    expect(find.text('تأیید ریاضی شد ✓'), findsOneWidget);
+    expect(find.text('793'), findsOneWidget);
+    expect(find.text('2610000'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('pos-device-submit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pos-device-submit')));
+    await tester.pumpAndSettle();
+
+    expect(sent, isNotNull);
+    expect(sent!.date, DateTime(2026, 11, 27));
+    expect(sent!.breadCount, 793);
+    expect(sent!.charityToman, 261000);
+  });
+
+  testWidgets('در خطا یا اختلاف ریاضی OCR هشدار نشان می‌دهد و ثبت دستی همچنان باز است',
+      (tester) async {
+    await tester.pumpWidget(_host(PosDeviceReportSheet(
+      status: _status(),
+      picker: (_) async => '/tmp/mismatch.jpg',
+      onParsePhoto: (_) async => const PosPhotoParseResult(
+        breadCount: 793,
+        mathVerified: false,
+        warning: 'تعداد نان با مبلغ کل همخوانی ندارد؛ عددها را بررسی کنید.',
+      ),
+      onSubmit: (_) async => null,
+    )));
+
+    await tester.tap(find.byKey(const Key('pos-device-gallery')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('pos-ocr-warning')), findsOneWidget);
+    expect(find.byKey(const Key('pos-ocr-verified')), findsNothing);
+    expect(
+        find.text('تعداد نان با مبلغ کل همخوانی ندارد؛ عددها را بررسی کنید.'),
+        findsOneWidget);
+
+    // خطای شبکه در OCR: پیام راهنما بدون از کار افتادن فرم.
+    await tester.pumpWidget(_host(PosDeviceReportSheet(
+      status: _status(),
+      picker: (_) async => '/tmp/err.jpg',
+      onParsePhoto: (_) async => throw Exception('timeout'),
+      onSubmit: (_) async => null,
+    )));
+
+    await tester.tap(find.byKey(const Key('pos-device-camera')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('pos-ocr-warning')), findsOneWidget);
+    expect(
+        find.text('خواندن خودکار عکس انجام نشد؛ عددها را دستی وارد کنید.'),
+        findsOneWidget);
+  });
+
+  testWidgets('در ارسال چندتایی هم عکس‌ها خودکار خوانده و پر می‌شوند',
+      (tester) async {
+    await tester.pumpWidget(_host(PosDeviceBatchSheet(
+      status: _status(),
+      today: DateTime(2026, 12, 10),
+      picker: () async => ['/tmp/azar18.jpg'],
+      onParsePhoto: (_) async => PosPhotoParseResult(
+        reportDate: DateTime(2026, 12, 9),
+        breadCount: 863,
+        charityRial: 0,
+        charityToman: 0,
+        totalPaidRial: 86300000,
+        bakerPayoutRial: 86300000,
+        mathVerified: true,
+      ),
+      onSubmit: (_) async => null,
+    )));
+
+    await tester.tap(find.byKey(const Key('pos-batch-pick')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('pos-batch-ocr-verified-0')), findsOneWidget);
+    expect(find.text('863'), findsOneWidget);
+  });
+
+  testWidgets('مدیر دکمهٔ ثبت گزارش دستگاه و چندتایی را می‌بیند و اجرا می‌کند',
+      (tester) async {
+    var singleTapped = false;
+    var batchTapped = false;
+    final overview = PosDeviceOverview(
+      days: [
+        PosDeviceDay(
+          date: DateTime(2026, 12, 7),
+          status: 'missing',
+          cardBreadCount: 793,
+        ),
+      ],
+      currency: Currency.rial,
+      totalDeviceBread: 0,
+      totalBakerPayout: 0,
+      lastFiveDaysCharity: 0,
+      badDays: 1,
+    );
+
+    await tester.pumpWidget(_host(PosDeviceReportView(
+      data: overview,
+      onPhoto: (_) {},
+      onSubmitReport: () => singleTapped = true,
+      onSubmitBatch: () => batchTapped = true,
+    )));
+
+    expect(find.byKey(const Key('pos-owner-submit')), findsOneWidget);
+    expect(find.byKey(const Key('pos-owner-batch')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('pos-owner-submit')));
+    await tester.tap(find.byKey(const Key('pos-owner-batch')));
+    await tester.pump();
+
+    expect(singleTapped, isTrue);
+    expect(batchTapped, isTrue);
+  });
 }

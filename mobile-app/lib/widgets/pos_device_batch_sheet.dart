@@ -31,6 +31,9 @@ class PosBatchEntry {
   DateTime? date;
   final bread = TextEditingController();
   final charity = TextEditingController();
+  bool parsing = false;
+  bool mathVerified = false;
+  String? ocrWarning;
   String? error;
 
   int? get breadCount => int.tryParse(latinDigits(bread.text).trim());
@@ -90,6 +93,7 @@ class PosDeviceBatchSheet extends StatefulWidget {
     super.key,
     required this.status,
     required this.onSubmit,
+    this.onParsePhoto,
     this.picker = _pickMany,
     this.today,
     this.initialEntries = const [],
@@ -97,6 +101,7 @@ class PosDeviceBatchSheet extends StatefulWidget {
 
   final PosDeviceStatus status;
   final Future<Object?> Function(PosDeviceSubmission submission) onSubmit;
+  final PosPhotoParser? onParsePhoto;
   final PosMultiPhotoPicker picker;
   final DateTime? today;
 
@@ -108,6 +113,7 @@ class PosDeviceBatchSheet extends StatefulWidget {
     BuildContext context, {
     required PosDeviceStatus status,
     required Future<Object?> Function(PosDeviceSubmission) onSubmit,
+    PosPhotoParser? onParsePhoto,
   }) =>
       showModalBottomSheet<int>(
         context: context,
@@ -115,7 +121,11 @@ class PosDeviceBatchSheet extends StatefulWidget {
         showDragHandle: true,
         builder: (_) => FractionallySizedBox(
           heightFactor: 0.92,
-          child: PosDeviceBatchSheet(status: status, onSubmit: onSubmit),
+          child: PosDeviceBatchSheet(
+            status: status,
+            onSubmit: onSubmit,
+            onParsePhoto: onParsePhoto,
+          ),
         ),
       );
 
@@ -159,19 +169,55 @@ class _PosDeviceBatchSheetState extends State<PosDeviceBatchSheet> {
       final paths = await widget.picker();
       if (!mounted) return;
       final room = posBatchMaxPhotos - _rows.length;
+      final added = [for (final p in paths.take(room)) PosBatchEntry(p)];
       setState(() {
-        _rows.addAll(paths.take(room).map(PosBatchEntry.new));
+        _rows.addAll(added);
         _notice = paths.length > room
             ? persianDigits(
                 'حداکثر $posBatchMaxPhotos عکس؛ بقیه کنار گذاشته شد.')
             : null;
       });
+      for (final entry in added) {
+        _parseEntry(entry);
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _notice = posPhotoPickErrorMessage(e, isCamera: false));
       }
     } finally {
       if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  Future<void> _parseEntry(PosBatchEntry entry) async {
+    final parser = widget.onParsePhoto;
+    if (parser == null) return;
+    setState(() {
+      entry.parsing = true;
+      entry.mathVerified = false;
+      entry.ocrWarning = null;
+    });
+    try {
+      final res = await parser(entry.photoPath);
+      if (!mounted || !_rows.contains(entry)) return;
+      setState(() {
+        entry.parsing = false;
+        if (res.reportDate != null) entry.date = res.reportDate;
+        if (res.breadCount != null) entry.bread.text = '${res.breadCount}';
+        if (res.charityRial != null) {
+          entry.charity.text = res.charityRial! > 0 ? '${res.charityRial}' : '';
+        }
+        entry.mathVerified = res.mathVerified;
+        entry.ocrWarning = res.warning;
+        entry.error = null;
+      });
+    } catch (_) {
+      if (!mounted || !_rows.contains(entry)) return;
+      setState(() {
+        entry.parsing = false;
+        entry.mathVerified = false;
+        entry.ocrWarning = 'خواندن خودکار انجام نشد؛ دستی وارد کنید.';
+      });
     }
   }
 
@@ -404,6 +450,62 @@ class _PosDeviceBatchSheetState extends State<PosDeviceBatchSheet> {
             icon: const Icon(Icons.close_rounded),
           ),
         ]),
+        if (row.parsing)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(
+              key: Key('pos-batch-ocr-loading-$i'),
+              children: [
+                const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'در حال خواندن خودکار عکس…',
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          )
+        else if (row.mathVerified)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(
+              key: Key('pos-batch-ocr-verified-$i'),
+              children: [
+                Icon(
+                  Icons.verified_rounded,
+                  size: 14,
+                  color: theme.brightness == Brightness.dark
+                      ? AppColors.successDark
+                      : AppColors.success,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'تأیید ریاضی شد ✓',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.brightness == Brightness.dark
+                        ? AppColors.successDark
+                        : AppColors.success,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else if (row.ocrWarning != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              row.ocrWarning!,
+              key: Key('pos-batch-ocr-warning-$i'),
+              style:
+                  theme.textTheme.bodySmall?.copyWith(color: AppColors.warning),
+            ),
+          ),
         if (hasError)
           Padding(
             padding: const EdgeInsets.only(top: 4),

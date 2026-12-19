@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -252,5 +253,178 @@ class PosDeviceReportTest extends TestCase
 
         $this->submit($this->seller, ['bread_count' => 793], false)->assertOk();
         $this->actingAs($this->admin)->getJson('/api/v1/owner-home')->assertOk()->assertJsonPath('data.pos_device_alert', null);
+    }
+
+    public function test_خواندن_خودکار_عکس_شش_آذر_با_تأیید_ریاضی(): void
+    {
+        config([
+            'services.pos_ocr.url' => 'https://ocr.example.test',
+            'services.pos_ocr.secret' => 'test-secret',
+        ]);
+
+        Http::fake([
+            'https://ocr.example.test' => Http::response([
+                'ok' => true,
+                'ms' => 1650,
+                'data' => [
+                    'report_date_jalali' => '1405/09/06',
+                    'bread_count' => 793,
+                    'total_paid_rial' => 79300000,
+                    'charity_rial' => 2610000,
+                ],
+            ], 200),
+        ]);
+
+        $res = $this->actingAs($this->seller)->post('/api/v1/pos-device-reports/parse-photo', [
+            'photo' => UploadedFile::fake()->image('azar06.jpg', 600, 1000),
+        ], ['Accept' => 'application/json']);
+
+        $res->assertOk()
+            ->assertJsonPath('data.report_date', '2026-11-27')
+            ->assertJsonPath('data.bread_count', 793)
+            ->assertJsonPath('data.charity_rial', 2610000)
+            ->assertJsonPath('data.charity_toman', 261000)
+            ->assertJsonPath('data.total_paid_rial', 79300000)
+            ->assertJsonPath('data.baker_payout_rial', 76690000)
+            ->assertJsonPath('data.math_verified', true)
+            ->assertJsonPath('data.warning', null);
+
+        Http::assertSent(fn ($req) => $req->hasHeader('X-Pos-Ocr-Secret', 'test-secret')
+            && $req->url() === 'https://ocr.example.test'
+            && is_string($req['image_base64']));
+    }
+
+    public function test_خواندن_خودکار_عکس_هجده_آذر_با_خیرات_صفر(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-10 10:00:00'));
+        config([
+            'services.pos_ocr.url' => 'https://ocr.example.test',
+            'services.pos_ocr.secret' => 'test-secret',
+        ]);
+
+        Http::fake([
+            'https://ocr.example.test' => Http::response([
+                'ok' => true,
+                'ms' => 2100,
+                'data' => [
+                    'report_date_jalali' => '1405/09/18',
+                    'bread_count' => 863,
+                    'total_paid_rial' => 86300000,
+                    'charity_rial' => 0,
+                ],
+            ], 200),
+        ]);
+
+        $this->actingAs($this->seller)->post('/api/v1/pos-device-reports/parse-photo', [
+            'photo' => UploadedFile::fake()->image('azar18.jpg', 600, 1000),
+        ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.report_date', '2026-12-09')
+            ->assertJsonPath('data.bread_count', 863)
+            ->assertJsonPath('data.charity_rial', 0)
+            ->assertJsonPath('data.charity_toman', 0)
+            ->assertJsonPath('data.total_paid_rial', 86300000)
+            ->assertJsonPath('data.baker_payout_rial', 86300000)
+            ->assertJsonPath('data.math_verified', true)
+            ->assertJsonPath('data.warning', null);
+    }
+
+    public function test_اختلاف_ریاضی_در_خواندن_عکس_هشدار_می‌دهد(): void
+    {
+        config([
+            'services.pos_ocr.url' => 'https://ocr.example.test',
+            'services.pos_ocr.secret' => 'test-secret',
+        ]);
+
+        Http::fake([
+            'https://ocr.example.test' => Http::response([
+                'ok' => true,
+                'data' => [
+                    'report_date_jalali' => '1405/09/06',
+                    'bread_count' => 793,
+                    'total_paid_rial' => 79000000,
+                    'charity_rial' => 0,
+                ],
+            ], 200),
+        ]);
+
+        $res = $this->actingAs($this->seller)->post('/api/v1/pos-device-reports/parse-photo', [
+            'photo' => UploadedFile::fake()->image('mismatch.jpg', 600, 1000),
+        ], ['Accept' => 'application/json']);
+
+        $res->assertOk()
+            ->assertJsonPath('data.report_date', '2026-11-27')
+            ->assertJsonPath('data.bread_count', 793)
+            ->assertJsonPath('data.math_verified', false);
+        $this->assertNotEmpty($res->json('data.warning'));
+    }
+
+    public function test_خطای_سرویس_یا_تنظیم_نبودن_خواندن_عکس_بدون_خطای_سرور_برمی‌گردد(): void
+    {
+        config([
+            'services.pos_ocr.url' => '',
+            'services.pos_ocr.secret' => '',
+        ]);
+
+        $this->actingAs($this->seller)->post('/api/v1/pos-device-reports/parse-photo', [
+            'photo' => UploadedFile::fake()->image('unconfigured.jpg', 600, 1000),
+        ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.math_verified', false)
+            ->assertJsonPath('data.bread_count', null);
+
+        config([
+            'services.pos_ocr.url' => 'https://ocr.example.test',
+            'services.pos_ocr.secret' => 'test-secret',
+        ]);
+        Http::fake([
+            'https://ocr.example.test' => Http::response(['ok' => false], 502),
+        ]);
+
+        $this->actingAs($this->seller)->post('/api/v1/pos-device-reports/parse-photo', [
+            'photo' => UploadedFile::fake()->image('failed.jpg', 600, 1000),
+        ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.math_verified', false)
+            ->assertJsonPath('data.bread_count', null);
+    }
+
+    public function test_مدیر_هم_می‌تواند_عکس_را_بخواند_و_گزارش_دستگاه_ثبت_کند(): void
+    {
+        config([
+            'services.pos_ocr.url' => 'https://ocr.example.test',
+            'services.pos_ocr.secret' => 'test-secret',
+        ]);
+        Http::fake([
+            'https://ocr.example.test' => Http::response([
+                'ok' => true,
+                'data' => [
+                    'report_date_jalali' => '1405/09/16',
+                    'bread_count' => 810,
+                    'total_paid_rial' => 81000000,
+                    'charity_rial' => 1500000,
+                ],
+            ], 200),
+        ]);
+
+        $this->actingAs($this->admin)->getJson('/api/v1/pos-device-reports/status')
+            ->assertOk()
+            ->assertJsonPath('data.target_date', '2026-12-07');
+
+        $this->actingAs($this->admin)->post('/api/v1/pos-device-reports/parse-photo', [
+            'photo' => UploadedFile::fake()->image('admin.jpg', 600, 1000),
+        ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.report_date', '2026-12-07')
+            ->assertJsonPath('data.bread_count', 810)
+            ->assertJsonPath('data.math_verified', true);
+
+        $this->submit($this->admin, [
+            'report_date' => '2026-12-07',
+            'bread_count' => 810,
+            'charity_amount' => 150000,
+        ])->assertCreated()
+            ->assertJsonPath('data.bread_count', 810)
+            ->assertJsonPath('data.charity_amount', 150000);
     }
 }

@@ -6,6 +6,8 @@ import '../models/pos_device_report.dart';
 import '../services/bakery_api.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import 'pos_device_batch_sheet.dart';
+import 'pos_device_report_card.dart';
 
 /// «گزارش روزانه دستگاه» داخل «کارتخوان و سامانه»: سه جمع و ردیف هر روز.
 class PosDeviceReportSection extends StatefulWidget {
@@ -19,6 +21,57 @@ class PosDeviceReportSection extends StatefulWidget {
 
 class _PosDeviceReportSectionState extends State<PosDeviceReportSection> {
   late Future<PosDeviceOverview> _data = widget.api.posDeviceReports();
+  bool _openingForm = false;
+
+  void _refresh() => setState(() => _data = widget.api.posDeviceReports());
+
+  Future<void> _openSubmit({required bool batch}) async {
+    if (_openingForm) return;
+    setState(() => _openingForm = true);
+    try {
+      final status = await widget.api.posDeviceStatus();
+      if (!mounted) return;
+      if (batch) {
+        final saved = await PosDeviceBatchSheet.open(
+          context,
+          status: status,
+          onParsePhoto: widget.api.parsePosDevicePhoto,
+          onSubmit: (s) => widget.api.submitPosDeviceReport(
+            date: s.date,
+            breadCount: s.breadCount,
+            charityToman: s.charityToman,
+            photoPath: s.photoPath,
+          ),
+        );
+        if (saved != null && saved > 0 && mounted) {
+          _refresh();
+          showMessageSafe(context, persianDigits('$saved گزارش دستگاه ثبت شد.'));
+        }
+      } else {
+        final saved = await PosDeviceReportSheet.open(
+          context,
+          status: status,
+          onParsePhoto: widget.api.parsePosDevicePhoto,
+          onSubmit: (s) => widget.api.submitPosDeviceReport(
+            date: s.date,
+            breadCount: s.breadCount,
+            charityToman: s.charityToman,
+            photoPath: s.photoPath,
+          ),
+        );
+        if (saved == true && mounted) {
+          _refresh();
+          showMessageSafe(context, 'گزارش دستگاه ثبت شد.');
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        showMessageSafe(context, 'فرم ثبت گزارش دستگاه باز نشد؛ دوباره امتحان کنید.');
+      }
+    } finally {
+      if (mounted) setState(() => _openingForm = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -46,6 +99,8 @@ class _PosDeviceReportSectionState extends State<PosDeviceReportSection> {
           data: snap.data!,
           onPhoto: (day) => showPosDevicePhoto(
               context, widget.api.posDevicePhoto(day.photoUrl!), day.date),
+          onSubmitReport: _openingForm ? null : () => _openSubmit(batch: false),
+          onSubmitBatch: _openingForm ? null : () => _openSubmit(batch: true),
         );
       },
     );
@@ -54,11 +109,18 @@ class _PosDeviceReportSectionState extends State<PosDeviceReportSection> {
 
 /// نمای بخش، جدا از بارگیری تا آزمون بکشدش.
 class PosDeviceReportView extends StatelessWidget {
-  const PosDeviceReportView(
-      {super.key, required this.data, required this.onPhoto});
+  const PosDeviceReportView({
+    super.key,
+    required this.data,
+    required this.onPhoto,
+    this.onSubmitReport,
+    this.onSubmitBatch,
+  });
 
   final PosDeviceOverview data;
   final void Function(PosDeviceDay day) onPhoto;
+  final VoidCallback? onSubmitReport;
+  final VoidCallback? onSubmitBatch;
 
   @override
   Widget build(BuildContext context) {
@@ -89,9 +151,27 @@ class PosDeviceReportView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('گزارش روزانه دستگاه',
-                style: theme.textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w800)),
+            Row(children: [
+              Expanded(
+                child: Text('گزارش روزانه دستگاه',
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800)),
+              ),
+              if (onSubmitBatch != null)
+                TextButton(
+                  key: const Key('pos-owner-batch'),
+                  onPressed: onSubmitBatch,
+                  child: const Text('چندتایی'),
+                ),
+              if (onSubmitReport != null)
+                FilledButton.tonalIcon(
+                  key: const Key('pos-owner-submit'),
+                  onPressed: onSubmitReport,
+                  icon: const Icon(Icons.photo_camera_rounded,
+                      size: IconSize.inline),
+                  label: const Text('ثبت گزارش دستگاه'),
+                ),
+            ]),
             const SizedBox(height: 12),
             Row(children: [
               kpi('جمع نان دستگاه', persianDigits('${data.totalDeviceBread}'),

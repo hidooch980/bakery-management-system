@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+    'pos_ocr' => [
+        'url' => env('POS_OCR_URL'),
+        'secret' => env('POS_OCR_SECRET'),
+        'timeout' => (int) env('POS_OCR_TIMEOUT', 20),
+    ],
+
 ];

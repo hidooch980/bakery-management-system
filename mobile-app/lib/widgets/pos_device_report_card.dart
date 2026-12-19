@@ -15,6 +15,9 @@ import 'pos_device_batch_sheet.dart';
 /// گرفتن عکس؛ در آزمون جایگزین می‌شود.
 typedef PosPhotoPicker = Future<String?> Function(ImageSource source);
 
+/// خواندن خودکار عکس گزارش دستگاه؛ در آزمون جایگزین می‌شود.
+typedef PosPhotoParser = Future<PosPhotoParseResult> Function(String photoPath);
+
 Future<String?> _pickWithCamera(ImageSource source) async {
   final file = await ImagePicker()
       .pickImage(source: source, maxWidth: 1280, imageQuality: 80);
@@ -99,6 +102,7 @@ class _PosDeviceReportCardState extends State<PosDeviceReportCard> {
     final saved = await PosDeviceReportSheet.open(
       context,
       status: status,
+      onParsePhoto: widget.api.parsePosDevicePhoto,
       onSubmit: (s) => widget.api.submitPosDeviceReport(
         date: s.date,
         breadCount: s.breadCount,
@@ -118,6 +122,7 @@ class _PosDeviceReportCardState extends State<PosDeviceReportCard> {
     final saved = await PosDeviceBatchSheet.open(
       context,
       status: status,
+      onParsePhoto: widget.api.parsePosDevicePhoto,
       onSubmit: (s) => widget.api.submitPosDeviceReport(
         date: s.date,
         breadCount: s.breadCount,
@@ -238,24 +243,30 @@ class PosDeviceReportSheet extends StatefulWidget {
     super.key,
     required this.status,
     required this.onSubmit,
+    this.onParsePhoto,
     this.picker = _pickWithCamera,
   });
 
   final PosDeviceStatus status;
   final Future<Object?> Function(PosDeviceSubmission submission) onSubmit;
+  final PosPhotoParser? onParsePhoto;
   final PosPhotoPicker picker;
 
   static Future<bool?> open(
     BuildContext context, {
     required PosDeviceStatus status,
     required Future<Object?> Function(PosDeviceSubmission) onSubmit,
+    PosPhotoParser? onParsePhoto,
   }) =>
       showModalBottomSheet<bool>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
-        builder: (_) =>
-            PosDeviceReportSheet(status: status, onSubmit: onSubmit),
+        builder: (_) => PosDeviceReportSheet(
+          status: status,
+          onSubmit: onSubmit,
+          onParsePhoto: onParsePhoto,
+        ),
       );
 
   @override
@@ -268,6 +279,10 @@ class _PosDeviceReportSheetState extends State<PosDeviceReportSheet> {
   final _charity = TextEditingController();
   String? _photo;
   bool _picking = false;
+  bool _parsing = false;
+  bool _mathVerified = false;
+  String? _ocrWarning;
+  int _parseSeq = 0;
   bool _saving = false;
   String? _photoError;
   String? _error;
@@ -318,7 +333,10 @@ class _PosDeviceReportSheetState extends State<PosDeviceReportSheet> {
         setState(() {
           _photo = path;
           _photoError = null;
+          _mathVerified = false;
+          _ocrWarning = null;
         });
+        _parsePhoto(path);
       }
     } catch (e) {
       if (mounted) {
@@ -329,6 +347,42 @@ class _PosDeviceReportSheetState extends State<PosDeviceReportSheet> {
       }
     } finally {
       if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  Future<void> _parsePhoto(String path) async {
+    final parser = widget.onParsePhoto;
+    if (parser == null) return;
+    final seq = ++_parseSeq;
+    setState(() {
+      _parsing = true;
+      _mathVerified = false;
+      _ocrWarning = null;
+    });
+    try {
+      final res = await parser(path);
+      if (!mounted || seq != _parseSeq) return;
+      setState(() {
+        _parsing = false;
+        if (res.reportDate != null) {
+          _date = res.reportDate!;
+        }
+        if (res.breadCount != null) {
+          _bread.text = '${res.breadCount}';
+        }
+        if (res.charityRial != null) {
+          _charity.text = res.charityRial! > 0 ? '${res.charityRial}' : '';
+        }
+        _mathVerified = res.mathVerified;
+        _ocrWarning = res.warning;
+      });
+    } catch (_) {
+      if (!mounted || seq != _parseSeq) return;
+      setState(() {
+        _parsing = false;
+        _mathVerified = false;
+        _ocrWarning = 'خواندن خودکار عکس انجام نشد؛ عددها را دستی وارد کنید.';
+      });
     }
   }
 
@@ -434,6 +488,75 @@ class _PosDeviceReportSheetState extends State<PosDeviceReportSheet> {
                   key: const Key('pos-device-photo-error'),
                   style:
                       theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+                ),
+              ),
+            if (_parsing)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  key: const Key('pos-ocr-loading'),
+                  children: [
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'در حال خواندن خودکار عکس…',
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              )
+            else if (_mathVerified)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  key: const Key('pos-ocr-verified'),
+                  children: [
+                    Icon(
+                      Icons.verified_rounded,
+                      size: 16,
+                      color: theme.brightness == Brightness.dark
+                          ? AppColors.successDark
+                          : AppColors.success,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'تأیید ریاضی شد ✓',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.brightness == Brightness.dark
+                            ? AppColors.successDark
+                            : AppColors.success,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (_ocrWarning != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  key: const Key('pos-ocr-warning'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 1),
+                      child: Icon(Icons.info_outline_rounded,
+                          size: 16, color: AppColors.warning),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _ocrWarning!,
+                        style: theme.textTheme.bodySmall
+                            ?.copyWith(color: AppColors.warning),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             if (_editingExisting &&

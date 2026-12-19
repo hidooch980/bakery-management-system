@@ -1372,6 +1372,18 @@ class BakeryApi {
     return PosDeviceStatus.fromJson(body['data'] as Map<String, dynamic>);
   }
 
+  /// خواندن خودکار تاریخ، تعداد نان و خیرات از روی عکس صفحهٔ دستگاه.
+  Future<PosPhotoParseResult> parsePosDevicePhoto(String photoPath) async {
+    final body = await _client.postMultipart(
+      '/pos-device-reports/parse-photo',
+      const {},
+      filePath: photoPath,
+    );
+
+    return PosPhotoParseResult.fromJson(
+        (body['data'] as Map?)?.cast<String, dynamic>() ?? const {});
+  }
+
   /// ثبت یا ویرایش گزارش یک روز. [charityToman] به تومان است.
   Future<PosDeviceReport> submitPosDeviceReport({
     required DateTime date,
