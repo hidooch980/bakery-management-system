@@ -4,6 +4,7 @@ import '../../models/quota_and_advance.dart';
 import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
 import 'admin_home_screen.dart';
 
@@ -33,6 +34,7 @@ class _AdvanceRequestsSectionState extends State<AdvanceRequestsSection> {
       setState(() => _requests = widget.api.pendingAdvanceRequests());
 
   Future<void> _approve(AdvanceRequest request) async {
+    final feeController = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -83,6 +85,8 @@ class _AdvanceRequestsSectionState extends State<AdvanceRequestsSection> {
                       ),
                 ),
               ],
+              const SizedBox(height: 14),
+              BankFeeField(controller: feeController),
             ],
           ),
         ),
@@ -99,10 +103,12 @@ class _AdvanceRequestsSectionState extends State<AdvanceRequestsSection> {
       ),
     );
 
+    final bankFee = BankFeeField.parse(feeController.text);
+    feeController.dispose();
     if (confirmed != true) return;
 
     try {
-      await widget.api.approveAdvanceRequest(request.id);
+      await widget.api.approveAdvanceRequest(request.id, bankFee: bankFee);
       if (!mounted) return;
       showMessage(context, 'علی‌الحساب ثبت شد.');
       _reload();

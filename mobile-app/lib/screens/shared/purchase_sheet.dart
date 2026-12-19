@@ -4,6 +4,7 @@ import '../../models/purchase.dart';
 import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
 
 /// Writing down a delivery while the lorry is still at the door.
@@ -51,6 +52,7 @@ class _PurchaseSheetState extends State<PurchaseSheet> {
   final _newSupplier = TextEditingController();
   final _invoiceNo = TextEditingController();
   final _paid = TextEditingController();
+  final _bankFee = TextEditingController();
 
   final List<_LineFields> _lines = [];
 
@@ -65,6 +67,7 @@ class _PurchaseSheetState extends State<PurchaseSheet> {
     _newSupplier.dispose();
     _invoiceNo.dispose();
     _paid.dispose();
+    _bankFee.dispose();
 
     for (final line in _lines) {
       line.dispose();
@@ -184,6 +187,9 @@ class _PurchaseSheetState extends State<PurchaseSheet> {
         paidAmount: double.tryParse(_paid.text.trim()) ?? 0,
         force: force,
         receivedBy: _receiver,
+        bankFee: (double.tryParse(_paid.text.trim()) ?? 0) > 0
+            ? BankFeeField.parse(_bankFee.text)
+            : null,
       );
     } on ApiException catch (e) {
       if (e.statusCode == 409) {
@@ -327,6 +333,10 @@ class _PurchaseSheetState extends State<PurchaseSheet> {
                     suffixText: options.currencyLabel,
                   ),
                 ),
+                if ((double.tryParse(_paid.text.trim()) ?? 0) > 0) ...[
+                  const SizedBox(height: 12),
+                  BankFeeField(controller: _bankFee, enabled: !_saving),
+                ],
                 const SizedBox(height: 20),
 
                 FilledButton(

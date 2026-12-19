@@ -13,8 +13,12 @@ use App\Models\DoughEntry;
 use App\Models\FlourAllocationPeriod;
 use App\Models\Holiday;
 use App\Models\InventoryItem;
+use App\Models\SalaryPaymentRequest;
 use App\Models\Sale;
 use App\Models\SettlementRequest;
+use App\Models\StaffAdvance;
+use App\Models\StaffAdvanceRequest;
+use App\Models\StaffPenaltyRequest;
 use App\Models\User;
 use App\Support\Reports\Fa;
 use App\Support\Reports\Figures;
@@ -84,6 +88,8 @@ final class OwnerHome
             'date' => Fa::digits(Jalali::longDate($now)),
             // درخواست تسویهٔ منتظر، بالای خانه؛ مبلغ فقط همین‌جا می‌آید.
             'settlement' => self::settlement($now),
+            // همهٔ درخواست‌های در انتظار کارکنان (مساعده، تسویه، دستمزد، جریمه) به ترتیب قدیمی‌ترین.
+            'staff_requests' => self::staffRequests($now),
             // گزارش دستگاه کارتخوان آخرین روز کاری: null وقتی آمده و با ثبت ما می‌خواند.
             'pos_device_alert' => PosDeviceReports::ownerAlert($now),
             'figures' => self::figures($now),
@@ -603,5 +609,246 @@ final class OwnerHome
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    /**
+     * همهٔ درخواست‌های در انتظار کارکنان در چهار دسته (مساعده، تسویه فروشنده،
+     * درخواست دستمزد و درخواست جریمه)، مرتب‌شده از قدیمی‌ترین به جدیدترین.
+     *
+     * @return array{total: int, items: array<int, array<string, mixed>>}
+     */
+    private static function staffRequests(Carbon $now): array
+    {
+        $items = [];
+
+        // ۱. درخواست‌های مساعده در انتظار
+        $advances = StaffAdvanceRequest::query()
+            ->where('status', StaffAdvanceRequest::PENDING)
+            ->with('user:id,name,monthly_salary')
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($advances as $r) {
+            if (! $r->user) {
+                continue;
+            }
+            $amount = (float) $r->amount;
+            $standing = StaffAdvance::outstandingFor($r->user_id);
+            $salary = $r->user->monthly_salary === null ? null : (float) $r->user->monthly_salary;
+            $totalAfter = $standing + $amount;
+            $time = self::relativeTime($r->created_at, $now);
+            $subParts = array_values(array_filter([
+                filled($r->reason) ? '«'.trim((string) $r->reason).'»' : null,
+                $time !== '' ? $time : null,
+            ]));
+
+            $items[] = [
+                'type' => 'advance',
+                'type_label' => 'مساعده',
+                'id' => $r->id,
+                'user_id' => $r->user_id,
+                'title' => $r->user->name,
+                'amount' => Money::convert($amount),
+                'amount_toman' => $amount,
+                'amount_label' => Fa::money($amount),
+                'subtitle' => implode(' · ', $subParts),
+                'note' => $r->reason,
+                'time_label' => $time,
+                'created_at' => $r->created_at?->toIso8601String(),
+                'sort_ts' => $r->created_at?->getTimestamp() ?? 0,
+                'primary_action_label' => 'تأیید',
+                'meta' => [
+                    'outstanding_formatted' => Fa::money($standing),
+                    'monthly_salary_formatted' => $salary === null ? null : Fa::money($salary),
+                    'total_after_formatted' => Fa::money($totalAfter),
+                    'exceeds_salary' => $salary !== null && $totalAfter > $salary,
+                ],
+            ];
+        }
+
+        // ۲. درخواست‌های تسویهٔ فروشنده در انتظار
+        $settlements = SettlementRequest::query()
+            ->pending()
+            ->with('user:id,name')
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($settlements as $r) {
+            if (! $r->user) {
+                continue;
+            }
+            $cash = (float) $r->paid_cash;
+            $card = (float) $r->paid_card;
+            $amount = (float) $r->amount;
+            if ($cash <= 0 && $card <= 0) {
+                $cash = $amount;
+            }
+            $kind = match (true) {
+                $cash > 0 && $card > 0 => 'نقد و کارتخوان',
+                $card > 0 => 'کارتخوان',
+                default => 'تحویل نقدی',
+            };
+            $balance = (float) SellerSettlement::runningBalanceFor($r->user)['balance'];
+            $after = max(0.0, $balance - $amount);
+            $afterLabel = Fa::money($after);
+            $time = self::relativeTime($r->created_at, $now);
+            $subParts = array_values(array_filter([
+                $kind,
+                'مانده بعد: '.$afterLabel,
+                $time !== '' ? $time : null,
+            ]));
+
+            $items[] = [
+                'type' => 'settlement',
+                'type_label' => 'تسویه',
+                'id' => $r->id,
+                'user_id' => $r->user_id,
+                'title' => $r->user->name,
+                'amount' => Money::convert($amount),
+                'amount_toman' => $amount,
+                'amount_label' => Fa::money($amount),
+                'subtitle' => implode(' · ', $subParts),
+                'note' => $r->note,
+                'time_label' => $time,
+                'created_at' => $r->created_at?->toIso8601String(),
+                'sort_ts' => $r->created_at?->getTimestamp() ?? 0,
+                'primary_action_label' => 'تأیید',
+                'meta' => [
+                    'kind_label' => $kind,
+                    'value' => Fa::number(Money::convert($amount)),
+                    'unit' => Money::label(),
+                    'paid_cash' => $cash > 0 ? Fa::money($cash) : null,
+                    'paid_card' => $card > 0 ? Fa::money($card) : null,
+                    'needs_account' => $card > 0,
+                    'balance_after' => $afterLabel,
+                    'confirm_text' => 'با تأیید، مبلغ به '.match (true) {
+                        $cash > 0 && $card > 0 => 'صندوق و حساب کارتخوان',
+                        $card > 0 => 'حساب کارتخوان',
+                        default => 'صندوق',
+                    }.' اضافه می‌شود و از حساب فروشنده کم می‌شود. بدهی باقی‌مانده سر جایش می‌ماند.',
+                ],
+            ];
+        }
+
+        // ۳. درخواست‌های پرداخت دستمزد در انتظار
+        $salaries = SalaryPaymentRequest::query()
+            ->where('status', SalaryPaymentRequest::PENDING)
+            ->with('user:id,name')
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($salaries as $r) {
+            if (! $r->user) {
+                continue;
+            }
+            $time = self::relativeTime($r->created_at, $now);
+            $periodLabel = Fa::digits($r->period_label ?? Jalali::monthLabel($r->period_start));
+            $subParts = array_values(array_filter([
+                filled($r->note) ? trim((string) $r->note) : 'درخواست پرداخت حقوق دوره',
+                $time !== '' ? $time : null,
+            ]));
+
+            $items[] = [
+                'type' => 'salary_payment',
+                'type_label' => 'دستمزد',
+                'id' => $r->id,
+                'user_id' => $r->user_id,
+                'title' => $r->user->name,
+                'amount' => null,
+                'amount_toman' => null,
+                'amount_label' => $periodLabel,
+                'subtitle' => implode(' · ', $subParts),
+                'note' => $r->note,
+                'time_label' => $time,
+                'created_at' => $r->created_at?->toIso8601String(),
+                'sort_ts' => $r->created_at?->getTimestamp() ?? 0,
+                'primary_action_label' => 'پرداخت حقوق',
+                'meta' => [
+                    'period_label' => $periodLabel,
+                    'period_start' => $r->period_start?->toDateString(),
+                ],
+            ];
+        }
+
+        // ۴. درخواست‌های جریمه و اخطار در انتظار
+        $penalties = StaffPenaltyRequest::query()
+            ->where('status', StaffPenaltyRequest::PENDING)
+            ->with(['user:id,name', 'requestedBy:id,name', 'rule:id,name'])
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($penalties as $r) {
+            if (! $r->user) {
+                continue;
+            }
+            $requester = $r->requester_name;
+            $title = filled($requester) ? "{$requester} ← {$r->user->name}" : $r->user->name;
+            $amount = $r->amount !== null ? (float) $r->amount : null;
+            $isFine = $r->type === StaffPenaltyRequest::FINE;
+            $amountLabel = ($amount !== null && $amount > 0)
+                ? Fa::money($amount)
+                : ($isFine ? '' : 'اخطار');
+            $reasonLabel = StaffPenaltyRequest::REASONS[$r->reason] ?? $r->reason;
+            $time = self::relativeTime($r->created_at, $now);
+            $subParts = array_values(array_filter([
+                filled($r->note) ? trim((string) $r->note) : $reasonLabel,
+                $time !== '' ? $time : null,
+            ]));
+
+            $items[] = [
+                'type' => 'penalty',
+                'type_label' => $isFine ? 'جریمه' : 'اخطار',
+                'id' => $r->id,
+                'user_id' => $r->user_id,
+                'title' => $title,
+                'amount' => $amount !== null ? Money::convert($amount) : null,
+                'amount_toman' => $amount,
+                'amount_label' => $amountLabel,
+                'subtitle' => implode(' · ', $subParts),
+                'note' => $r->note,
+                'time_label' => $time,
+                'created_at' => $r->created_at?->toIso8601String(),
+                'sort_ts' => $r->created_at?->getTimestamp() ?? 0,
+                'primary_action_label' => 'تأیید',
+                'meta' => [
+                    'penalty_type' => $r->type,
+                    'reason_label' => $reasonLabel,
+                    'requester_name' => $requester,
+                    'target_name' => $r->user->name,
+                ],
+            ];
+        }
+
+        usort($items, static fn (array $a, array $b): int => ($a['sort_ts'] <=> $b['sort_ts']) ?: ($a['id'] <=> $b['id']));
+
+        // کلید داخلی مرتب‌سازی از خروجی JSON حذف می‌شود.
+        $items = array_map(static function (array $item): array {
+            unset($item['sort_ts']);
+
+            return $item;
+        }, $items);
+
+        return [
+            'total' => count($items),
+            'items' => $items,
+        ];
+    }
+
+    /** زمان خوانای فارسی نسبت به امروز (امروز ۰۹:۱۵، دیروز ۱۸:۲۰ یا ۲۰ آذر ۱۰:۰۰). */
+    private static function relativeTime(?Carbon $at, Carbon $now): string
+    {
+        if ($at === null) {
+            return '';
+        }
+
+        $day = $at->isSameDay($now)
+            ? 'امروز'
+            : ($at->isSameDay($now->copy()->subDay()) ? 'دیروز' : Jalali::format($at, 'j F'));
+
+        return Fa::digits(trim($day.' '.$at->format('H:i')));
     }
 }

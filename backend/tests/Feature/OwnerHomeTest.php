@@ -8,7 +8,11 @@ use App\Models\ChaneEntry;
 use App\Models\DoughEntry;
 use App\Models\FlourAllocation;
 use App\Models\InventoryItem;
+use App\Models\SalaryPaymentRequest;
 use App\Models\Sale;
+use App\Models\SettlementRequest;
+use App\Models\StaffAdvanceRequest;
+use App\Models\StaffPenaltyRequest;
 use App\Models\User;
 use App\Support\BalanceSheet;
 use App\Support\Jalali;
@@ -272,5 +276,73 @@ class OwnerHomeTest extends TestCase
         $this->assertSame(['present' => 1, 'active' => 2], $home['attendance']);
         $this->assertSame(['pending_dough' => 1, 'pending_chane' => 0], $home['queue']);
         $this->assertSame('پاششی ۰٫۵', $home['path']['steps'][0]['note']);
+    }
+
+    public function test_درخواست‌های_چهارگانه_کارکنان_به_ترتیب_قدیمی‌ترین_در_خانه_می‌آید(): void
+    {
+        $baker = User::factory()->create(['is_active' => true, 'name' => 'رضا شاطر']);
+        $baker->assignRole('shater');
+
+        // ۱. قدیمی‌ترین: درخواست جریمه
+        $penalty = StaffPenaltyRequest::create([
+            'user_id' => $baker->id,
+            'requested_by' => $this->seller->id,
+            'type' => StaffPenaltyRequest::FINE,
+            'reason' => 'shift_hours',
+            'amount' => 50000,
+            'note' => 'تأخیر در تحویل نان',
+            'occurred_on' => now()->subDay()->toDateString(),
+            'status' => StaffPenaltyRequest::PENDING,
+        ]);
+        $penalty->forceFill(['created_at' => now()->subHours(6)])->saveQuietly();
+
+        // ۲. درخواست دستمزد
+        $salary = SalaryPaymentRequest::create([
+            'user_id' => $baker->id,
+            'period_start' => '2026-11-22',
+            'period_label' => 'آذر ۱۴۰۵',
+            'note' => 'درخواست پرداخت حقوق دوره',
+            'status' => SalaryPaymentRequest::PENDING,
+        ]);
+        $salary->forceFill(['created_at' => now()->subHours(4)])->saveQuietly();
+
+        // ۳. درخواست تسویه فروشنده
+        $settlement = SettlementRequest::create([
+            'user_id' => $this->seller->id,
+            'amount' => 1240000,
+            'paid_cash' => 1240000,
+            'paid_card' => 0,
+            'status' => 'pending',
+        ]);
+        $settlement->forceFill(['created_at' => now()->subHours(2)])->saveQuietly();
+
+        // ۴. جدیدترین: درخواست مساعده
+        $advance = StaffAdvanceRequest::create([
+            'user_id' => $baker->id,
+            'amount' => 500000,
+            'reason' => 'برای خرید دارو',
+            'status' => StaffAdvanceRequest::PENDING,
+        ]);
+        $advance->forceFill(['created_at' => now()->subHour()])->saveQuietly();
+
+        // درخواست تأییدشده نباید در لیست در انتظارها بیاید
+        StaffAdvanceRequest::create([
+            'user_id' => $baker->id,
+            'amount' => 100000,
+            'reason' => 'تأییدشده قبلی',
+            'status' => StaffAdvanceRequest::APPROVED,
+        ]);
+
+        $home = $this->home();
+
+        $this->assertSame(4, $home['staff_requests']['total']);
+        $this->assertSame(
+            ['penalty', 'salary_payment', 'settlement', 'advance'],
+            array_column($home['staff_requests']['items'], 'type')
+        );
+        $this->assertSame('جریمه', $home['staff_requests']['items'][0]['type_label']);
+        $this->assertSame('حسن فروشنده ← رضا شاطر', $home['staff_requests']['items'][0]['title']);
+        $this->assertSame('پرداخت حقوق', $home['staff_requests']['items'][1]['primary_action_label']);
+        $this->assertSame('۵٬۰۰۰٬۰۰۰ ریال', str_replace('،', '٬', $home['staff_requests']['items'][3]['amount_label']));
     }
 }

@@ -10,6 +10,7 @@ use App\Models\Purchase;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Support\AppCalendar;
+use App\Support\BankFeeRecorder;
 use App\Support\Jalali;
 use App\Support\Money;
 use App\Support\SellerDelivery;
@@ -162,6 +163,7 @@ class PurchaseController extends Controller
             'bank_account_id' => ['nullable', 'exists:bank_accounts,id'],
             'paid_in_cash' => ['nullable', 'boolean'],
             'note' => ['nullable', 'string', 'max:500'],
+            ...BankFeeRecorder::rules(),
             // «بله، واقعاً دو بار خریدیم.» Two identical lorries in one
             // day happen; two identical invoices typed in are the usual
             // reason. The first attempt is refused with the twin named,
@@ -224,6 +226,15 @@ class PurchaseController extends Controller
             if (! ($data['force'] ?? false) && $twin = $purchase->twin()) {
                 throw new DuplicateRecord($twin);
             }
+
+            // کارمزد بانکی پرداخت خرید جداگانه ثبت می‌شود تا بدهی تأمین‌کننده تغییر نکند.
+            BankFeeRecorder::record(
+                $data['bank_fee'] ?? null,
+                $request->user()->id,
+                $purchase->bank_account_id,
+                $purchase->purchased_on,
+                trim('کارمزد بانکی — خرید '.($purchase->supplier?->name ?? '')),
+            );
 
             return $purchase;
         });

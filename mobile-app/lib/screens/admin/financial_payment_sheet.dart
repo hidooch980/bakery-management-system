@@ -3,6 +3,7 @@ import '../../models/bank_account.dart';
 import '../../services/bakery_api.dart';
 import '../../utils/formatters.dart';
 import '../../utils/one_write.dart';
+import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
 
 /// ثبت پرداخت واقعی با حساب مشخص و حفظ نام درخواست هنگام تلاش دوباره.
@@ -31,6 +32,7 @@ class _FinancialPaymentSheetState extends State<FinancialPaymentSheet> {
   final _writes = OneWrite();
   late final TextEditingController _amount;
   final _date = TextEditingController(text: JalaliFormat.date(DateTime.now()));
+  final _bankFee = TextEditingController();
   final _note = TextEditingController();
   int? _account;
   bool _saving = false;
@@ -49,6 +51,7 @@ class _FinancialPaymentSheetState extends State<FinancialPaymentSheet> {
   void dispose() {
     _amount.dispose();
     _date.dispose();
+    _bankFee.dispose();
     _note.dispose();
     super.dispose();
   }
@@ -60,6 +63,8 @@ class _FinancialPaymentSheetState extends State<FinancialPaymentSheet> {
       'amount': MoneyFormat.parseInput(_amount.text)!,
       'paid_on': latinDigits(_date.text.trim()),
       'bank_account_id': _account,
+      if (BankFeeField.parse(_bankFee.text) != null)
+        'bank_fee': BankFeeField.parse(_bankFee.text),
       'note': _note.text.trim(),
     };
     final intent = '${widget.employeeId}-${widget.loanId}-$data';
@@ -138,6 +143,10 @@ class _FinancialPaymentSheetState extends State<FinancialPaymentSheet> {
                             validator: (v) => v == null
                                 ? 'حساب پرداخت را انتخاب کنید'
                                 : null),
+                        BankFeeField(
+                          controller: _bankFee,
+                          enabled: !_saving,
+                        ),
                         TextFormField(
                             controller: _note,
                             enabled: !_saving,

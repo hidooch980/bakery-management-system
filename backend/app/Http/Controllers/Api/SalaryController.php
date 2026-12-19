@@ -12,6 +12,7 @@ use App\Models\StaffAdvance;
 use App\Models\StaffAdvanceRequest;
 use App\Models\User;
 use App\Support\AppCalendar;
+use App\Support\BankFeeRecorder;
 use App\Support\Jalali;
 use App\Support\Money;
 use App\Support\SameBakery;
@@ -53,6 +54,7 @@ class SalaryController extends Controller
             'recover_advances' => ['sometimes', 'boolean'],
             'recover_bread' => ['sometimes', 'boolean'],
             'recover_seller_debt' => ['sometimes', 'boolean'],
+            ...BankFeeRecorder::rules(),
         ]);
 
         $this->validateGross($data);
@@ -88,30 +90,35 @@ class SalaryController extends Controller
             return $this->error('برای این کارمند در این دوره قبلاً حقوق ثبت شده است.', 409);
         }
 
-        $payment = DB::transaction(fn () => SalaryPayment::create([
-            'user_id' => $data['user_id'],
-            'period_start' => $periodStart,
-            'period_label' => Jalali::monthLabel($periodStart),
-            // Typed in the shop's display unit, stored in Toman. A shop set
-            // to Rial was having every payslip saved ten times over.
-            'base_amount' => Money::toToman($data['base_amount']),
-            'bonus' => Money::toToman($data['bonus'] ?? 0),
-            'deduction' => Money::toToman($data['deduction'] ?? 0),
-            'paid_on' => Jalali::parseFlexible($data['paid_on'] ?? null),
-            // Which account the money left. Without it the payslip records
-            // the cost and moves nothing: the wage is paid, the shop's
-            // balance does not fall, and the bank stops reconciling with no
-            // sign of where the gap came from. Null is a real answer — cash
-            // out of the till — but it has to be chosen, not defaulted to by
-            // the field never existing.
-            'bank_account_id' => $data['bank_account_id'] ?? null,
-            'note' => $data['note'] ?? null,
-            'recover_advances' => $data['recover_advances'] ?? true,
-            'recover_bread' => $data['recover_bread'] ?? true,
-            // فقط برای فروشنده و فقط وقتی صریحاً روشن شده باشد.
-            'recover_seller_debt' => ($data['recover_seller_debt'] ?? false)
-                && SellerDebtFromSalary::isSeller(User::find($data['user_id'])),
-        ]));
+        $payment = DB::transaction(function () use ($data, $periodStart, $request) {
+            $payment = SalaryPayment::create([
+                'user_id' => $data['user_id'],
+                'period_start' => $periodStart,
+                'period_label' => Jalali::monthLabel($periodStart),
+                'base_amount' => Money::toToman($data['base_amount']),
+                'bonus' => Money::toToman($data['bonus'] ?? 0),
+                'deduction' => Money::toToman($data['deduction'] ?? 0),
+                'paid_on' => Jalali::parseFlexible($data['paid_on'] ?? null),
+                'bank_account_id' => $data['bank_account_id'] ?? null,
+                'note' => $data['note'] ?? null,
+                'recover_advances' => $data['recover_advances'] ?? true,
+                'recover_bread' => $data['recover_bread'] ?? true,
+                // فقط برای فروشنده و فقط وقتی صریحاً روشن شده باشد.
+                'recover_seller_debt' => ($data['recover_seller_debt'] ?? false)
+                    && SellerDebtFromSalary::isSeller(User::find($data['user_id'])),
+            ]);
+
+            // کارمزد انتقال حقوق جداگانه به نام هزینهٔ «کارمزد بانکی» ثبت می‌شود.
+            BankFeeRecorder::record(
+                $data['bank_fee'] ?? null,
+                $request->user()->id,
+                $payment->bank_account_id,
+                $payment->paid_on ?? now(),
+                trim('کارمزد بانکی — حقوق '.($payment->user?->name ?? '')),
+            );
+
+            return $payment;
+        });
 
         return $this->success($this->payload($payment), 'حقوق ثبت شد.', 201);
     }
@@ -172,17 +179,26 @@ class SalaryController extends Controller
 
         $data = $request->validate([
             'bank_account_id' => ['sometimes', 'nullable', 'exists:bank_accounts,id'],
+            ...BankFeeRecorder::rules(),
         ]);
 
-        // The account matters more here than anywhere: this is the call that
-        // turns a slip into money leaving the shop, and the posting is only
-        // written for an account that is named.
-        $salary->update([
-            'paid_on' => now(),
-            'bank_account_id' => array_key_exists('bank_account_id', $data)
-                ? $data['bank_account_id']
-                : $salary->bank_account_id,
-        ]);
+        // پرداخت فیش و کارمزد بانکی هر دو در یک تراکنش ثبت می‌شوند.
+        DB::transaction(function () use ($salary, $data, $request) {
+            $salary->update([
+                'paid_on' => now(),
+                'bank_account_id' => array_key_exists('bank_account_id', $data)
+                    ? $data['bank_account_id']
+                    : $salary->bank_account_id,
+            ]);
+
+            BankFeeRecorder::record(
+                $data['bank_fee'] ?? null,
+                $request->user()->id,
+                $salary->bank_account_id,
+                $salary->paid_on ?? now(),
+                trim('کارمزد بانکی — حقوق '.($salary->user?->name ?? '')),
+            );
+        });
 
         return $this->success($this->payload($salary->fresh()), 'پرداخت ثبت شد.');
     }

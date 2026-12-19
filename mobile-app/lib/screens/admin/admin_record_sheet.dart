@@ -7,6 +7,7 @@ import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
+import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
 import '../shared/consignment_flour_screen.dart';
 
@@ -83,6 +84,7 @@ class _AdminRecordSheetState extends State<AdminRecordSheet> {
   bool _partnersLoading = false;
   bool _newPartner = false;
   final _amount = TextEditingController();
+  final _bankFee = TextEditingController();
   final _note = TextEditingController();
 
   List<LedgerCategory> _categories = const [];
@@ -204,6 +206,7 @@ class _AdminRecordSheetState extends State<AdminRecordSheet> {
   void dispose() {
     _title.dispose();
     _amount.dispose();
+    _bankFee.dispose();
     _note.dispose();
     super.dispose();
   }
@@ -291,6 +294,7 @@ class _AdminRecordSheetState extends State<AdminRecordSheet> {
         amount: value,
         note: note,
         force: force,
+        bankFee: _category == 'bank_fee' ? null : BankFeeField.parse(_bankFee.text),
       );
     } on ApiException catch (e) {
       if (e.statusCode == 409) {
@@ -604,6 +608,15 @@ class _AdminRecordSheetState extends State<AdminRecordSheet> {
                     return null;
                   },
                 ),
+                if (widget.kind == AdminRecordKind.expense &&
+                    _category != 'bank_fee') ...[
+                  const SizedBox(height: 16),
+                  BankFeeField(
+                    controller: _bankFee,
+                    enabled: !_saving,
+                    currency: widget.bakery?.currency ?? Currency.rial,
+                  ),
+                ],
                 const SizedBox(height: 16),
 
                 TextFormField(

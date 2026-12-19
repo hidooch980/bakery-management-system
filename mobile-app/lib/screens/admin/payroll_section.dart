@@ -8,6 +8,7 @@ import '../../services/bakery_api.dart';
 import '../../utils/one_write.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
+import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
 import 'adjustment_sheet.dart';
 import 'staff_account_screen.dart';
@@ -268,6 +269,7 @@ class _PayrollSectionState extends State<PayrollSection> {
         paidOn: latinDigits(result.paidOn),
         bankAccountId: result.accountId,
         note: result.note,
+        bankFee: result.bankFee,
       );
 
       _writes.done(intent);
@@ -302,6 +304,7 @@ class _PayrollSectionState extends State<PayrollSection> {
       await widget.api.markSalaryPaid(
         slip.id,
         bankAccountId: answer.accountId,
+        bankFee: answer.bankFee,
       );
 
       if (!mounted) return;
@@ -575,6 +578,7 @@ typedef _PayInput = ({
   int? accountId,
   String paidOn,
   String? note,
+  double? bankFee,
 });
 
 class _PaySheet extends StatefulWidget {
@@ -604,6 +608,7 @@ class _PaySheetState extends State<_PaySheet> {
   late final TextEditingController _bonus;
   late final TextEditingController _deduction;
   late final TextEditingController _paidOn;
+  final _bankFee = TextEditingController();
   final _note = TextEditingController();
 
   int? _accountId;
@@ -715,6 +720,10 @@ class _PaySheetState extends State<_PaySheet> {
                   controller: _deduction,
                   label: 'تنبیهی و کسورات',
                   onChanged: _refresh),
+              if (_accountId != null) ...[
+                const SizedBox(height: 12),
+                BankFeeField(controller: _bankFee),
+              ],
               if (widget.person.owesAdvance)
                 CheckboxListTile(
                   title: const Text('کسر مساعده از این حقوق'),
@@ -878,6 +887,9 @@ class _PaySheetState extends State<_PaySheet> {
                           note: _note.text.trim().isEmpty
                               ? null
                               : _note.text.trim(),
+                          bankFee: _accountId == null
+                              ? null
+                              : BankFeeField.parse(_bankFee.text),
                         )),
                 icon: const Icon(Icons.check_rounded),
                 label: const Text('پیش‌نمایش تسویه'),
@@ -955,7 +967,7 @@ class _Field extends StatelessWidget {
   }
 }
 
-typedef _HandOver = ({int? accountId});
+typedef _HandOver = ({int? accountId, double? bankFee});
 
 const int _fromTill = 0;
 
@@ -971,6 +983,13 @@ class _HandOverSheet extends StatefulWidget {
 
 class _HandOverSheetState extends State<_HandOverSheet> {
   int _accountId = _fromTill;
+  final _bankFee = TextEditingController();
+
+  @override
+  void dispose() {
+    _bankFee.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1014,10 +1033,18 @@ class _HandOverSheetState extends State<_HandOverSheet> {
               ],
               onChanged: (v) => setState(() => _accountId = v ?? _fromTill),
             ),
+          if (_accountId != _fromTill) ...[
+            const SizedBox(height: 12),
+            BankFeeField(controller: _bankFee),
+          ],
           const SizedBox(height: 12),
           FilledButton(
-            onPressed: () => Navigator.pop(context,
-                (accountId: _accountId == _fromTill ? null : _accountId,)),
+            onPressed: () => Navigator.pop(context, (
+              accountId: _accountId == _fromTill ? null : _accountId,
+              bankFee: _accountId == _fromTill
+                  ? null
+                  : BankFeeField.parse(_bankFee.text),
+            )),
             child: const Text('پرداخت شد'),
           ),
           TextButton(

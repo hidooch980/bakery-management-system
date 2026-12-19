@@ -7,6 +7,7 @@ use App\Models\BankAccount;
 use App\Models\Loan;
 use App\Models\LoanPayment;
 use App\Support\AppCalendar;
+use App\Support\BankFeeRecorder;
 use App\Support\Jalali;
 use App\Support\Money;
 use App\Traits\ApiResponse;
@@ -50,6 +51,7 @@ class LoanController extends Controller
             'paid_on' => ['required', 'string', 'max:20'],
             'bank_account_id' => ['required', 'integer'],
             'note' => ['nullable', 'string', 'max:500'],
+            ...BankFeeRecorder::rules(),
         ]);
         $date = Jalali::parseFlexible($data['paid_on']);
         if ($date === null || $date->gt(today())) {
@@ -71,6 +73,15 @@ class LoanController extends Controller
                 'bank_account_id' => $data['bank_account_id'],
                 'note' => $data['note'] ?? null,
             ]);
+
+            // کارمزد بانکی قسط وام جداگانه ثبت می‌شود و از مانده وام کم نمی‌شود.
+            BankFeeRecorder::record(
+                $data['bank_fee'] ?? null,
+                $request->user()->id,
+                $payment->bank_account_id,
+                $payment->paid_on,
+                trim('کارمزد بانکی — قسط وام '.($locked->title ?? '')),
+            );
 
             return $this->success(['id' => $payment->id], 'پرداخت قسط و گردش حساب ثبت شد.', 201);
         });

@@ -541,6 +541,7 @@ class BakeryApi {
     bool recoverAdvances = true,
     bool recoverBread = true,
     bool recoverSellerDebt = false,
+    double? bankFee,
   }) async {
     final body = await _client.post(
         '/salaries',
@@ -560,6 +561,7 @@ class BakeryApi {
           // account, so the wage is paid and the balance never falls.
           'bank_account_id': bankAccountId,
           if (note != null && note.isNotEmpty) 'note': note,
+          if (bankFee != null && bankFee > 0) 'bank_fee': bankFee,
         },
         attemptKey);
 
@@ -574,9 +576,11 @@ class BakeryApi {
   /// mean «از صندوق» debits the bank for cash that came out of the till.
   /// Absent and null are two different answers here, and only one of them
   /// is «صندوق».
-  Future<void> markSalaryPaid(int id, {int? bankAccountId}) async {
+  Future<void> markSalaryPaid(int id,
+      {int? bankAccountId, double? bankFee}) async {
     await _client.patch('/salaries/$id/mark-paid', {
       'bank_account_id': bankAccountId,
+      if (bankFee != null && bankFee > 0) 'bank_fee': bankFee,
     });
   }
 
@@ -862,6 +866,7 @@ class BakeryApi {
     double? amount,
     int? bankAccountId,
     String? note,
+    double? bankFee,
   }) =>
       _client.post('/shares/$shareId/settle', {
         'from': from,
@@ -869,6 +874,7 @@ class BakeryApi {
         if (amount != null) 'amount': amount,
         if (bankAccountId != null) 'bank_account_id': bankAccountId,
         if (note != null && note.isNotEmpty) 'note': note,
+        if (bankFee != null && bankFee > 0) 'bank_fee': bankFee,
       });
 
   /// Every دنگ payout on record, newest period first.
@@ -1506,6 +1512,7 @@ class BakeryApi {
     int? bankAccountId,
     String? note,
     bool force = false,
+    double? bankFee,
   }) async {
     final body = await _client.postOrQueue(
       '/expenses',
@@ -1522,6 +1529,7 @@ class BakeryApi {
         // this is the second attempt saying it was read.
         if (force) 'force': true,
         if (note != null && note.isNotEmpty) 'note': note,
+        if (bankFee != null && bankFee > 0) 'bank_fee': bankFee,
       },
       label: 'هزینه — $title',
     );
@@ -2118,9 +2126,12 @@ class BakeryApi {
     return _paginated(body).map(AdvanceRequest.fromJson).toList();
   }
 
-  Future<void> approveAdvanceRequest(int id, {String? note}) =>
+  Future<void> approveAdvanceRequest(int id,
+          {int? bankAccountId, String? note, double? bankFee}) =>
       _client.patch('/advance-requests/$id/approve', {
+        if (bankAccountId != null) 'bank_account_id': bankAccountId,
         if (note != null && note.isNotEmpty) 'note': note,
+        if (bankFee != null && bankFee > 0) 'bank_fee': bankFee,
       });
 
   /// Turning one down needs a reason: a bare "no" to someone asking for
@@ -2231,6 +2242,7 @@ class BakeryApi {
     String? note,
     bool force = false,
     int? receivedBy,
+    double? bankFee,
   }) async {
     final body = await _client.postOrQueue(
       '/purchases',
@@ -2250,6 +2262,7 @@ class BakeryApi {
         if (paidInCash) 'paid_in_cash': true,
         if (note != null && note.isNotEmpty) 'note': note,
         if (receivedBy != null) 'received_by': receivedBy,
+        if (bankFee != null && bankFee > 0) 'bank_fee': bankFee,
         'items': lines.map((line) => line.toJson()).toList(),
       },
       label: 'فاکتور خرید — ${_purchaseLabel(supplierName, invoiceNo)}',
@@ -2370,6 +2383,7 @@ class BakeryApi {
     bool paidInCash = false,
     String? note,
     String? attemptKey,
+    double? bankFee,
   }) =>
       _client.post(
           '/supplier-payments',
@@ -2380,6 +2394,7 @@ class BakeryApi {
             if (bankAccountId != null) 'bank_account_id': bankAccountId,
             if (paidInCash) 'paid_in_cash': true,
             if (note != null && note.isNotEmpty) 'note': note,
+            if (bankFee != null && bankFee > 0) 'bank_fee': bankFee,
           },
           attemptKey);
 

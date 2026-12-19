@@ -32,10 +32,13 @@ class Expense extends Model
         'insurance' => 'بیمه',
         'tax' => 'مالیات و عوارض',
         'salary' => 'حقوق کارکنان',
+        'bank_fee' => 'کارمزد بانکی',
         'other' => 'سایر',
         // پول شخصی مالک که از حساب نانوایی رفته؛ از سود عملیاتی کم نمی‌شود.
         'owner_drawing' => 'برداشت مالک',
     ];
+
+    public const BANK_FEE = 'bank_fee';
 
     public const OWNER_DRAWING = 'owner_drawing';
 
@@ -100,7 +103,8 @@ class Expense extends Model
      */
     protected function looksForATwin(): bool
     {
-        return $this->category !== 'salary';
+        // کارمزد بانکی ممکن است در یک روز چند بار با مبلغ یکسان ثبت شود.
+        return ! in_array($this->category, ['salary', self::BANK_FEE], true);
     }
 
     protected function twinScope(Builder $query): void
