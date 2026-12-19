@@ -7,12 +7,9 @@ use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 
 /**
- * بازیابی رمز با پیامک؛ یک مسیر برای اپ و پنل.
- *
- * پیش از این فقط در کنترلر API بود و صفحهٔ ورود پنل هیچ راه بازیابی
- * نداشت. حالا هر دو همین را صدا می‌زنند، پس سقف ساعتی هر شماره، باطل
- * شدن کدهای قبلی، شمارش حدس‌های غلط و خروج همهٔ دستگاه‌ها در هر دو
- * یکی است. کد همیشه پیامکی است، نه بله.
+ * بازیابی رمز یکپارچه برای اپ و پنل:
+ * اول از طریق پیام‌رسان بله (رایگان) اگر کاربر به ربات متصل باشد،
+ * وگرنه از طریق پیامک به‌عنوان مسیر پشتیبان.
  */
 final class PasswordResetBySms
 {
@@ -28,10 +25,6 @@ final class PasswordResetBySms
             return;
         }
 
-        // Counted on the phone number rather than the caller's address:
-        // every message costs the shop money and rings somebody's phone,
-        // and changing address is easier than changing which number you
-        // are pestering.
         $recent = PasswordResetCode::where('phone', $phone)
             ->where('created_at', '>=', now()->subHour())
             ->count();
@@ -46,24 +39,27 @@ final class PasswordResetBySms
             return;
         }
 
-        // Any code still outstanding is spent. Two live codes for one phone
-        // doubles the guessing surface for no benefit — somebody who asked
-        // twice is reading the newest message.
         PasswordResetCode::where('phone', $phone)->usable()
             ->update(['used_at' => now()]);
 
         $code = PasswordResetCode::freshCode();
+        $minutes = (int) config('sms.code.minutes', 5);
 
         PasswordResetCode::create([
             'phone' => $phone,
             'user_id' => $user->id,
             'code_hash' => Hash::make($code),
-            'expires_at' => now()->addMinutes((int) config('sms.code.minutes', 5)),
+            'expires_at' => now()->addMinutes($minutes),
             'requested_ip' => $ip,
         ]);
 
+        // اولویت با بله (رایگان) است؛ فقط اگر بله متصل نباشد یا ارسال نشود، پیامک می‌رود.
+        if (BaleAuth::sendPasswordResetCode($user, $code, $minutes)) {
+            return;
+        }
+
         Sms::send($phone, 'کد بازیابی رمز خبازی ملازهی: '.$code
-            .' — تا '.(int) config('sms.code.minutes', 5).' دقیقه معتبر است.', $code);
+            .' — تا '.$minutes.' دقیقه معتبر است.', $code);
     }
 
     /**
@@ -101,10 +97,9 @@ final class PasswordResetBySms
 
         $user->update(['password' => $password]);
 
-        // Every device signed out. If somebody else knew the old password,
-        // this is the moment they stop being able to use it — and the person
-        // resetting is about to sign in anyway.
+        // خروج همهٔ دستگاه‌ها و باز کردن قفل احتمالی حساب پس از تغییر رمز.
         $user->tokens()->delete();
+        LoginLockout::clear($phone, (string) $user->email);
 
         $reset->update(['used_at' => now()]);
 

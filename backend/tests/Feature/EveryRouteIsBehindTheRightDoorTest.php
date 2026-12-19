@@ -48,6 +48,8 @@ class EveryRouteIsBehindTheRightDoorTest extends TestCase
      */
     private const PUBLIC_ROUTES = [
         'POST api/v1/login' => 'the way in',
+        'POST api/v1/auth/otp/request' => 'requests a 6-digit Bale login code before sign-in',
+        'POST api/v1/auth/otp/verify' => 'exchanges a 6-digit Bale login code for a Sanctum token',
         'POST api/v1/forgot-password' => 'for somebody who cannot sign in',
         // بله کاربر ندارد؛ نشانی مخفی ۴۸ نویسه‌ای و کلید خاموش جای ورود است.
         'POST api/v1/bale/webhook/{secret}' => 'called by Bale itself; guarded by a secret URL',

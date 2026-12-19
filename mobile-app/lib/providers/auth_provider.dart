@@ -66,6 +66,8 @@ class AuthProvider extends ChangeNotifier {
   AuthStatus _status = AuthStatus.unknown;
   AppUser? _user;
   String? _error;
+  String? _errorSubtitle;
+  int? _retryAfterSeconds;
   bool _busy = false;
 
   /// Whether the most recent sign-in attempt failed for want of a network
@@ -77,6 +79,10 @@ class AuthProvider extends ChangeNotifier {
   AppUser? get user => _user;
 
   String? get error => _error;
+
+  String? get errorSubtitle => _errorSubtitle;
+
+  int? get retryAfterSeconds => _retryAfterSeconds;
 
   bool get busy => _busy;
 
@@ -168,6 +174,8 @@ class AuthProvider extends ChangeNotifier {
   }) async {
     _setBusy(true);
     _error = null;
+    _errorSubtitle = null;
+    _retryAfterSeconds = null;
 
     try {
       final result = await _api.login(login, password);
@@ -184,8 +192,7 @@ class AuthProvider extends ChangeNotifier {
 
       return true;
     } on ApiException catch (e) {
-      _error = e.message;
-      _lastFailureWasConnectivity = e.isConnectivityError;
+      _captureAuthError(e);
       return false;
     } finally {
       _setBusy(false);
@@ -299,8 +306,67 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// درخواست کد ۶ رقمی ورود در بله.
+  Future<({bool ok, String message, int resendAfterSeconds})> requestBaleOtp(
+      String phone) async {
+    _setBusy(true);
+    _error = null;
+    _errorSubtitle = null;
+    _retryAfterSeconds = null;
+
+    try {
+      final res = await _api.requestBaleOtp(phone);
+      return (
+        ok: true,
+        message: res.message,
+        resendAfterSeconds: res.resendAfterSeconds,
+      );
+    } on ApiException catch (e) {
+      _captureAuthError(e);
+      return (ok: false, message: e.message, resendAfterSeconds: 0);
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  /// تأیید کد ۶ رقمی بله و ورود به حساب.
+  Future<bool> loginWithBaleOtp(String phone, String code) async {
+    _setBusy(true);
+    _error = null;
+    _errorSubtitle = null;
+    _retryAfterSeconds = null;
+
+    try {
+      final result = await _api.verifyBaleOtp(phone, code);
+      _user = result.user;
+      await _rememberUser(result.user);
+      _offline = false;
+      _status = AuthStatus.authenticated;
+
+      warmCache();
+
+      return true;
+    } on ApiException catch (e) {
+      _captureAuthError(e);
+      return false;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  void _captureAuthError(ApiException e) {
+    _error = e.message;
+    final body = e.body;
+    _errorSubtitle = body?['remaining_attempts_message'] as String?;
+    final retry = body?['retry_after_seconds'];
+    _retryAfterSeconds = retry is num ? retry.toInt() : null;
+    _lastFailureWasConnectivity = e.isConnectivityError;
+  }
+
   void clearError() {
     _error = null;
+    _errorSubtitle = null;
+    _retryAfterSeconds = null;
     notifyListeners();
   }
 

@@ -39,6 +39,8 @@ class EveryWriteCanSurviveBeingSentTwiceTest extends TestCase
      */
     private const UNAUTHENTICATED_WRITES = [
         'POST api/v1/login' => 'no user yet — that is what it is for',
+        'POST api/v1/auth/otp/request' => 'no user yet; rate-limited per phone number',
+        'POST api/v1/auth/otp/verify' => 'no user yet; one-time code is consumed on use',
         'POST api/v1/forgot-password' => 'rate-limited per phone number instead',
         'POST api/v1/reset-password' => 'rate-limited, and carries a one-use token',
         // تکرار آپدیت با update_id یکتا در جدول bale_updates کنار گذاشته می‌شود.

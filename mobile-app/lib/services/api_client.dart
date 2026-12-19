@@ -668,7 +668,8 @@ class ApiClient {
     // land here, but it is excluded anyway: a failed sign-in has no
     // session to expire.
     if (response.statusCode == 401 &&
-        !response.requestOptions.path.endsWith('/login')) {
+        !response.requestOptions.path.endsWith('/login') &&
+        !response.requestOptions.path.endsWith('/auth/otp/verify')) {
       onSessionExpired?.call();
     }
 

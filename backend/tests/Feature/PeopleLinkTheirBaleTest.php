@@ -285,7 +285,7 @@ class PeopleLinkTheirBaleTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_کد_بازیابی_رمز_همیشه_پیامکی_است_حتی_برای_فرد_وصل(): void
+    public function test_کد_بازیابی_رمز_برای_فرد_وصل_از_بله_رایگان_می‌رود(): void
     {
         $u = $this->inBakery(fn () => User::factory()->create(['phone' => '09159991669', 'bakery_id' => $this->bakery->id, 'is_active' => true]));
         $u->forceFill(['bale_chat_id' => '777'])->save();
@@ -293,8 +293,8 @@ class PeopleLinkTheirBaleTest extends TestCase
 
         $this->postJson('/api/v1/forgot-password', ['phone' => '09159991669'])->assertSuccessful();
 
-        Http::assertNothingSent();
-        $this->assertSame(0, SmsLog::query()->acrossBakeries()->where('channel', 'bale')->count());
+        Http::assertSentCount(1);
+        $this->assertSame([], Sms::sent());
     }
 
     public function test_دستورهای_هفتگی_و_بدهی_با_کلیدهای_خاموش_چیزی_نمی‌فرستند(): void
