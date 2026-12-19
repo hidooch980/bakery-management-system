@@ -10,6 +10,7 @@ use App\Support\Money;
 use Database\Seeders\BakerySeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -37,6 +38,9 @@ class RewardAndPenaltyAreRecordedOnTheDayTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        [, $monthEnd] = Jalali::currentMonthRange();
+        Carbon::setTestNow($monthEnd->copy()->setTime(12, 0));
 
         $this->seed(RolesAndPermissionsSeeder::class);
         $this->seed(BakerySeeder::class);
@@ -332,5 +336,11 @@ class RewardAndPenaltyAreRecordedOnTheDayTest extends TestCase
         $this->baker->update(['monthly_salary' => 12_000_000]);
 
         $this->assertEqualsWithDelta(4_000_000, $this->staffRow()['suggested_deduction'], 0.01);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
     }
 }

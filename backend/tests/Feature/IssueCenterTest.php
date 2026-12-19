@@ -339,7 +339,15 @@ class IssueCenterTest extends TestCase
 
     public function test_insurance_is_chased_in_the_last_days_of_the_month(): void
     {
+        // Insurance is paid with a 2-month lag, so the shop must have traded
+        // two Jalali months earlier for this month's insurance to be due.
+        [$thisStart] = Jalali::currentMonthRange();
+        [$oneAgoStart] = Jalali::monthRangeFor($thisStart->copy()->subDay());
+        [$twoAgoStart] = Jalali::monthRangeFor($oneAgoStart->copy()->subDay());
+        Carbon::setTestNow($twoAgoStart->copy()->addDays(5)->setTime(12, 0));
         $this->sellSomething();
+        Carbon::setTestNow();
+
         $this->clockAt(3);
 
         $issue = $this->monthlyIssue('insurance');

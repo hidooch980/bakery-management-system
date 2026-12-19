@@ -11,11 +11,13 @@ use App\Models\SalaryPayment;
 use App\Models\SellerSettlementRecord;
 use App\Models\StaffAdvance;
 use App\Models\User;
+use App\Support\Jalali;
 use App\Support\Money;
 use App\Support\SellerSettlement;
 use Database\Seeders\BakerySeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -36,6 +38,9 @@ class SalarySettlesSellerDebtTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        [, $monthEnd] = Jalali::currentMonthRange();
+        Carbon::setTestNow($monthEnd->copy()->setTime(12, 0));
 
         $this->seed(RolesAndPermissionsSeeder::class);
         $this->seed(BakerySeeder::class);
@@ -180,5 +185,11 @@ class SalarySettlesSellerDebtTest extends TestCase
             (float) $payment->base_amount - (float) $payment->advance_deduction - (float) $payment->bread_deduction,
             0.01,
         );
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
     }
 }

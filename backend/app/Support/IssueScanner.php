@@ -1231,14 +1231,15 @@ class IssueScanner
     {
         [$thisStart, $thisEnd] = Jalali::currentMonthRange();
         [$lastStart, $lastEnd] = Jalali::monthRangeFor($thisStart->copy()->subDay());
+        [$twoAgoStart, $twoAgoEnd] = Jalali::monthRangeFor($lastStart->copy()->subDay());
+        [$threeAgoStart, $threeAgoEnd] = Jalali::monthRangeFor($twoAgoStart->copy()->subDay());
 
         $daysLeft = (int) now()->startOfDay()->diffInDays($thisEnd->copy()->startOfDay(), false);
 
         return [
-            // The month just gone, if it closed without either payment. A
-            // shop that was not trading then owes nothing for it, which
-            // the sales guard inside handles.
-            ...$this->obligation('insurance', 'حق بیمه', $lastStart, $lastEnd, '/admin/expenses'),
+            // Insurance is paid with a 2-month lag: last month's payment
+            // covered 3 months ago, and this month's payment covers 2 months ago.
+            ...$this->obligation('insurance', 'حق بیمه', $threeAgoStart, $threeAgoEnd, '/admin/expenses', null, $lastStart, $lastEnd),
             ...$this->obligation('wages', 'حقوق کارکنان', $lastStart, $lastEnd, '/admin/salary-payments'),
 
             // And the month in progress, once its own due date is near.
@@ -1246,7 +1247,7 @@ class IssueScanner
             // is while there is still time to pay it; wages fall on the
             // last day itself.
             ...($daysLeft <= 5
-                ? $this->obligation('insurance', 'حق بیمه', $thisStart, $thisEnd, '/admin/expenses', $daysLeft)
+                ? $this->obligation('insurance', 'حق بیمه', $twoAgoStart, $twoAgoEnd, '/admin/expenses', $daysLeft, $thisStart, $thisEnd)
                 : []),
             ...($daysLeft <= 0
                 ? $this->obligation('wages', 'حقوق کارکنان', $thisStart, $thisEnd, '/admin/salary-payments', $daysLeft)
@@ -1270,6 +1271,8 @@ class IssueScanner
         $to,
         string $url,
         ?int $daysLeft = null,
+        $dueFrom = null,
+        $dueTo = null,
     ): array {
         // Nothing traded in that month: nothing to conclude about what it
         // owes. This is what keeps a shop's first weeks quiet.
@@ -1277,17 +1280,29 @@ class IssueScanner
             return [];
         }
 
-        $category = $key === 'wages' ? 'salary' : 'insurance';
-
-        $recorded = Expense::where('category', $category)
-            ->whereBetween('spent_on', [$from->toDateString(), $to->toDateString()])
-            ->exists();
-
-        // Wages have a ledger of their own as well as an expense category,
-        // and this shop has used both.
-        if ($key === 'wages' && ! $recorded) {
+        if ($key === 'wages') {
+            // Check payslips by period_start (the working month they pay for),
+            // not paid_on (which may be a day or two into the next month).
             $recorded = SalaryPayment::paid()
-                ->whereBetween('paid_on', [$from->toDateString(), $to->toDateString()])
+                ->whereBetween('period_start', [$from->toDateString(), $to->toDateString()])
+                ->exists();
+
+            if (! $recorded) {
+                $recorded = Expense::where('category', 'salary')
+                    ->whereBetween('spent_on', [$from->toDateString(), $to->toDateString()])
+                    ->exists();
+            }
+        } else {
+            $recorded = Expense::where('category', 'insurance')
+                ->where(function ($q) use ($from, $to, $dueFrom, $dueTo) {
+                    $q->whereBetween('covered_month', [$from->toDateString(), $to->toDateString()]);
+                    if ($dueFrom !== null && $dueTo !== null) {
+                        $q->orWhere(function ($legacy) use ($dueFrom, $dueTo) {
+                            $legacy->whereNull('covered_month')
+                                ->whereBetween('spent_on', [$dueFrom->toDateString(), $dueTo->toDateString()]);
+                        });
+                    }
+                })
                 ->exists();
         }
 

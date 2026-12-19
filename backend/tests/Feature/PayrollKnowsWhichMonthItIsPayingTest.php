@@ -9,6 +9,7 @@ use App\Support\Money;
 use Database\Seeders\BakerySeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -81,17 +82,19 @@ class PayrollKnowsWhichMonthItIsPayingTest extends TestCase
 
     public function test_the_phone_can_match_its_own_period_against_it(): void
     {
-        // Exactly what the screen builds: today's Jalali date with the day
-        // replaced by the first. If these two disagree in digits or in
-        // padding the comparison silently never matches and the payroll
-        // offers to pay the same month twice.
-        [$monthStart] = Jalali::currentMonthRange();
-        $period = Jalali::date($monthStart);
+        // On the last day of the month, the current month is payable and
+        // its period_start_jalali matches the 1st of that month.
+        [$monthStart, $monthEnd] = Jalali::currentMonthRange();
+        Carbon::setTestNow($monthEnd->copy()->setTime(12, 0));
+        try {
+            $period = Jalali::date($monthStart);
+            $slip = $this->pay($period);
 
-        $slip = $this->pay($period);
-
-        $this->assertSame($period, $slip['period_start_jalali']);
-        $this->assertStringEndsWith('/01', $slip['period_start_jalali']);
+            $this->assertSame($period, $slip['period_start_jalali']);
+            $this->assertStringEndsWith('/01', $slip['period_start_jalali']);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     public function test_persian_digits_come_back_as_latin_ones(): void

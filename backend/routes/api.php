@@ -498,6 +498,7 @@ Route::prefix('v1')->group(function () {
         // --- Admin: finance (expenses & payroll) ---
         Route::middleware('permission:manage-finance')->group(function () {
             Route::get('/expenses/categories', [ExpenseController::class, 'categories']);
+            Route::get('/expenses/insurance-summary', [ExpenseController::class, 'insuranceSummary']);
             Route::apiResource('expenses', ExpenseController::class)->except(['show']);
 
             // Rewards and penalties, recorded on the day. The pay sheet
