@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\BakeryApplicationController;
+use App\Http\Controllers\DeviceRevokeController;
 use App\Http\Middleware\PicksTheBakeryInThePanel;
 use App\Models\Bakery;
 use Illuminate\Http\Request;
@@ -72,3 +73,9 @@ Route::post('/panel/shop', function (Request $request) {
 })
     ->middleware(['web', 'auth'])
     ->name('panel.shop.switch');
+
+// ابطال فوری توکن دستگاه جدید از طریق لینک امضاشدهٔ «من نبودم» در پیام‌رسان بله.
+Route::get('/auth/revoke-device/{user}/{token}', DeviceRevokeController::class)
+    ->whereNumber(['user', 'token'])
+    ->middleware(['signed', 'throttle:20,1'])
+    ->name('auth.revoke-device');

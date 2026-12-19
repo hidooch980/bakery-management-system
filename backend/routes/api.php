@@ -88,7 +88,9 @@ Route::prefix('v1')->group(function () {
     // Five a minute. Ten was set when nobody had counted how many people
     // actually log in here: five staff, once a day each, on phones that
     // keep them signed in. Anything faster than five is not this shop.
-    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:20,1');
+    Route::post('/auth/otp/request', [AuthController::class, 'requestOtp'])->middleware('throttle:10,1');
+    Route::post('/auth/otp/verify', [AuthController::class, 'verifyOtp'])->middleware('throttle:15,1');
 
     // A bakery asking to use this. Unauthenticated on purpose and dull
     // on purpose: it writes a row saying somebody asked, and creates no

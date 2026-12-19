@@ -88,14 +88,14 @@ class LoginTakesTheNumberAsPeopleTypeItTest extends TestCase
 
     public function test_too_many_attempts_are_still_stopped_and_say_so_in_persian(): void
     {
-        for ($i = 0; $i < 5; $i++) {
+        for ($i = 0; $i < 4; $i++) {
             $this->apiLogin('09151234567', 'wrong')->assertStatus(422);
         }
 
-        $response = $this->apiLogin('09151234567')->assertStatus(429);
+        $response = $this->apiLogin('09151234567', 'wrong')->assertStatus(429);
 
-        $this->assertStringStartsWith('تعداد تلاش‌ها زیاد شد.', $response->json('message'));
-        $this->assertStringContainsString('ثانیهٔ دیگر', $response->json('message'));
+        $this->assertStringContainsString('قفل شده است', $response->json('message'));
+        $this->assertStringContainsString('دقیقهٔ دیگر', $response->json('message'));
         $this->assertFalse($response->json('success'));
         $this->assertNotNull($response->headers->get('Retry-After'));
     }

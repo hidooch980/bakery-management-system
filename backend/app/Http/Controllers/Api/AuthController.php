@@ -5,15 +5,17 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Rules\NotAGuessablePassword;
+use App\Support\BaleAuth;
+use App\Support\BaleOtpLogin;
 use App\Support\Handsets;
 use App\Support\Jalali;
+use App\Support\LoginLockout;
 use App\Support\LoginName;
 use App\Support\PasswordResetBySms;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
@@ -34,45 +36,110 @@ class AuthController extends Controller
         $data = $request->validate([
             'login' => ['required', 'string'],
             'password' => ['required', 'string'],
-            // Optional, so an older build that does not send it still logs
-            // in. What it costs when it is missing is the device list being
-            // three rows all called «دستگاه ناشناس».
             'device_name' => ['sometimes', 'nullable', 'string', 'max:60'],
         ]);
+
+        $retryAfter = LoginLockout::retryAfterSeconds($data['login']);
+
+        if ($retryAfter > 0) {
+            $msg = LoginLockout::lockedMessage($retryAfter);
+
+            return response()->json([
+                'success' => false,
+                'message' => $msg,
+                'errors' => ['login' => [$msg]],
+                'retry_after_seconds' => $retryAfter,
+                'remaining_attempts' => 0,
+            ], 429, ['Retry-After' => (string) $retryAfter]);
+        }
 
         // ارقام فارسی، فاصله و ۹۸+ مثل بازیابی رمز یکسان می‌شوند.
         $user = LoginName::findUser($data['login']);
 
         if (! $user || ! Hash::check($data['password'], $user->password)) {
-            throw ValidationException::withMessages([
-                'login' => ['اطلاعات ورود نادرست است.'],
-            ]);
+            $state = LoginLockout::recordFailure($data['login']);
+
+            if ($state['locked']) {
+                $msg = LoginLockout::lockedMessage($state['retry_after_seconds']);
+
+                return response()->json([
+                    'success' => false,
+                    'message' => $msg,
+                    'errors' => ['login' => [$msg]],
+                    'retry_after_seconds' => $state['retry_after_seconds'],
+                    'remaining_attempts' => 0,
+                ], 429, ['Retry-After' => (string) $state['retry_after_seconds']]);
+            }
+
+            return response()->json([
+                'success' => false,
+                'message' => 'اطلاعات ورود نادرست است.',
+                'errors' => ['login' => ['اطلاعات ورود نادرست است.']],
+                'remaining_attempts' => $state['remaining'],
+                'lockout_minutes' => LoginLockout::LOCKOUT_MINUTES,
+                'remaining_attempts_message' => LoginLockout::remainingMessage($state['remaining']),
+            ], 422);
         }
 
         if (! $user->is_active) {
             return $this->error('حساب کاربری شما غیرفعال است.', 403);
         }
 
-        $user->forceFill(['last_login_at' => now()])->save();
-        $this->closeOldestSessions($user);
-        $new = $user->createToken(
-            self::deviceName($data['device_name'] ?? null),
+        LoginLockout::clear($data['login'], (string) $user->phone, (string) $user->email);
+
+        return $this->success(
+            $this->issueToken($user, $request, $data['device_name'] ?? null),
+            'ورود موفقیت‌آمیز بود.',
         );
+    }
 
-        // Set here as well as in the middleware, so the device list is
-        // right from the first request rather than from the second.
-        $version = trim((string) $request->header('X-App-Version'));
+    /**
+     * درخواست کد یک‌بارمصرف ۶ رقمی برای ورود بدون رمز در پیام‌رسان بله.
+     */
+    public function requestOtp(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'phone' => ['required', 'string', 'max:20'],
+        ]);
 
-        if ($version !== '' && preg_match('/^[0-9A-Za-z.+-]{1,20}$/', $version)) {
-            $new->accessToken->forceFill(['app_version' => $version])->save();
+        $result = BaleOtpLogin::request($data['phone'], $request->ip());
+
+        if (! $result['ok']) {
+            return response()->json([
+                'success' => false,
+                'message' => $result['message'],
+                ...($result['data'] ?? []),
+            ], $result['status']);
         }
 
-        $token = $new->plainTextToken;
+        return $this->success($result['data'] ?? null, $result['message']);
+    }
 
-        return $this->success([
-            'token' => $token,
-            'user' => $this->userPayload($user),
-        ], 'ورود موفقیت‌آمیز بود.');
+    /**
+     * تأیید کد ۶ رقمی بله و صدور توکن Sanctum.
+     */
+    public function verifyOtp(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'phone' => ['required', 'string', 'max:20'],
+            'code' => ['required', 'string', 'max:10'],
+            'device_name' => ['sometimes', 'nullable', 'string', 'max:60'],
+        ]);
+
+        $result = BaleOtpLogin::verify($data['phone'], $data['code']);
+
+        if (! $result['ok']) {
+            return response()->json([
+                'success' => false,
+                'message' => $result['message'],
+                ...($result['extra'] ?? []),
+            ], $result['status']);
+        }
+
+        return $this->success(
+            $this->issueToken($result['user'], $request, $data['device_name'] ?? null),
+            'ورود موفقیت‌آمیز بود.',
+        );
     }
 
     public function me(Request $request): JsonResponse
@@ -109,15 +176,7 @@ class AuthController extends Controller
     }
 
     /**
-     * «رمزم را فراموش کرده‌ام» — a code, by text.
-     *
-     * This always answers the same way, whether the number belongs to
-     * somebody or to nobody at all. Saying «that number is not registered»
-     * would turn the endpoint into a way of finding out who works here,
-     * one number at a time, and the staff use their personal mobiles.
-     *
-     * So the caller learns nothing. Whoever owns the phone gets a text;
-     * whoever does not, gets a polite sentence and no message.
+     * «رمزم را فراموش کرده‌ام» — کد از طریق بله (رایگان) یا در نبود بله از طریق پیامک.
      */
     public function forgotPassword(Request $request): JsonResponse
     {
@@ -129,16 +188,12 @@ class AuthController extends Controller
 
         return $this->success(
             null,
-            'اگر این شماره در سامانه باشد، کد تأیید برایش پیامک شد.',
+            'اگر این شماره در سامانه باشد، کد تأیید از طریق بله (یا پیامک) برایتان ارسال شد.',
         );
     }
 
     /**
      * The code, and a new password.
-     *
-     * A wrong guess is counted against the code rather than shrugged off:
-     * six digits is a million combinations and five tries is not a threat,
-     * but an unbounded number of tries is.
      */
     public function resetPassword(Request $request): JsonResponse
     {
@@ -155,6 +210,36 @@ class AuthController extends Controller
         return $this->success(null, 'رمز عبور تغییر کرد. حالا وارد شوید.');
     }
 
+    /**
+     * @return array{token: string, user: array<string, mixed>}
+     */
+    private function issueToken(User $user, Request $request, ?string $rawDeviceName): array
+    {
+        $deviceName = self::deviceName($rawDeviceName);
+        $isNewDevice = ! $user->tokens()->where('name', $deviceName)->exists();
+
+        $user->forceFill(['last_login_at' => now()])->save();
+        $this->closeOldestSessions($user);
+        $new = $user->createToken($deviceName);
+
+        // Set here as well as in the middleware, so the device list is
+        // right from the first request rather than from the second.
+        $version = trim((string) $request->header('X-App-Version'));
+
+        if ($version !== '' && preg_match('/^[0-9A-Za-z.+-]{1,20}$/', $version)) {
+            $new->accessToken->forceFill(['app_version' => $version])->save();
+        }
+
+        if ($isNewDevice) {
+            BaleAuth::sendNewDeviceAlert($user, (int) $new->accessToken->id, $deviceName);
+        }
+
+        return [
+            'token' => $new->plainTextToken,
+            'user' => $this->userPayload($user),
+        ];
+    }
+
     private function userPayload(User $user): array
     {
         return [
@@ -165,48 +250,10 @@ class AuthController extends Controller
             'is_active' => $user->is_active,
             'roles' => $user->getRoleNames(),
             'permissions' => $user->getAllPermissions()->pluck('name'),
-            // How many shops this person reaches, so the phone knows
-            // whether to offer a switcher at all.
-            //
-            // Sent here rather than fetched: almost everybody reaches one,
-            // and a separate read at every home screen would cost every
-            // seller and baker in the shop a request on every open to be
-            // told what this field says for free. It also cannot fail on
-            // its own — a switcher that vanishes when the signal drops is
-            // worse than one that was never offered.
             'bakery_count' => 1 + $user->bakeries()->count(),
         ];
     }
 
-    /**
-     * Room for a few devices, and no more.
-     *
-     * Signing in used to delete *every* other token, so a session lived on
-     * exactly one phone: opening the app on a second one silently killed
-     * the first, which then failed one request at a time without ever
-     * saying it had been signed out. That is what «نانینو وصل نمی‌شه»
-     * turned out to be on 1405/06/11 — 96 refused requests from a phone
-     * whose key had been revoked four seconds earlier.
-     *
-     * Not simply removed, though: a pile of forgotten keys is exactly what
-     * `tokens:prune-idle` was written to clear, and a token nobody uses is
-     * the one whose loss nobody notices. So the newest few stay and the
-     * rest are closed — a shop with three devices keeps all three, and the
-     * fourth sign-in retires the oldest rather than everybody.
-     *
-     * A password change or reset still closes every session; those are
-     * deliberate and are left alone.
-     */
-    /**
-     * The devices holding a session for whoever is asking.
-     *
-     * Written because there was no way to answer «گوشی‌ام گم شده» except by
-     * deactivating the person who lost it, which stops them working. The
-     * three ways a session ended before this — changing a password,
-     * resetting one, an admin switching the account off — are all the side
-     * effect of doing something else, and two of the three cost more than
-     * the problem.
-     */
     public function devices(Request $request): JsonResponse
     {
         $current = $request->user()->currentAccessToken();
@@ -218,28 +265,12 @@ class AuthController extends Controller
             ->map(fn ($token) => [
                 'id' => $token->id,
                 'name' => $token->name,
-                // Which build is on that handset. Null until it has made
-                // one request carrying the header — a token minted by an
-                // older app never sends one, and «نامشخص» on the screen
-                // is itself the answer: that phone has not been updated.
                 'app_version' => $token->app_version,
-                // گوشی روی کدام اندروید است. آن یک‌سومِ گمشدهٔ سؤال:
-                // گوشی‌ای که نسخه رویش نصب نمی‌شود تقریباً همیشه گوشیِ
-                // زیادی قدیمی است، و تا وقتی این ثبت نمی‌شد هیچ صفحه‌ای
-                // نمی‌توانست بگوید.
                 'os_version' => $token->os_version,
                 'sdk_int' => $token->sdk_int,
-                // اینجا گفته می‌شود نه روی گوشی حساب شود، تا پنل و اپ
-                // سر اینکه کدام دستگاه‌ها جا مانده‌اند اختلاف پیدا
-                // نکنند. اگر سطح هرگز گزارش نشده باشد، خالی است.
                 'can_install_updates' => Handsets::canInstallUpdates($token->sdk_int),
-                // The phone in your hand, so the list can say so rather
-                // than inviting somebody to sign themselves out by accident
-                // while standing at the till.
                 'is_current' => $current !== null && $token->id === $current->id,
                 'last_used_at' => Jalali::dateTime($token->last_used_at),
-                // Null, not «هرگز»: a token minted a minute ago has not been
-                // used yet, and the screen decides how to say that.
                 'created_at' => Jalali::dateTime($token->created_at),
             ]);
 
@@ -249,13 +280,6 @@ class AuthController extends Controller
         ]);
     }
 
-    /**
-     * Signs one device out, named by the row in that list.
-     *
-     * Scoped to the caller's own tokens on purpose: `$user->tokens()` and
-     * not `PersonalAccessToken::find()`, so an id belonging to somebody
-     * else is a 404 and not somebody else's session ending.
-     */
     public function revokeDevice(Request $request, int $token): JsonResponse
     {
         $row = $request->user()->tokens()->whereKey($token)->first();
@@ -276,13 +300,6 @@ class AuthController extends Controller
         );
     }
 
-    /**
-     * Everything except the phone asking.
-     *
-     * The answer to a lost handset when its owner cannot say which row in
-     * the list it is — which, standing in a shop having just realised, is
-     * most of the time.
-     */
     public function revokeOtherDevices(Request $request): JsonResponse
     {
         $current = $request->user()->currentAccessToken();
@@ -299,14 +316,6 @@ class AuthController extends Controller
         );
     }
 
-    /**
-     * What to write on the token.
-     *
-     * Trimmed and collapsed rather than rejected: this arrives from
-     * `device_info_plus`, and a manufacturer that pads its model name with
-     * whitespace should not cost somebody a login. An empty or missing one
-     * keeps the name every token carried before this existed.
-     */
     private static function deviceName(?string $sent): string
     {
         $name = trim(preg_replace('/\s+/u', ' ', $sent ?? ''));

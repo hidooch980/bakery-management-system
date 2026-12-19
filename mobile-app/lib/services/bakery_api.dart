@@ -121,6 +121,41 @@ class BakeryApi {
     }
   }
 
+  /// درخواست کد ۶ رقمی ورود بدون رمز در پیام‌رسان بله.
+  Future<({String message, int resendAfterSeconds})> requestBaleOtp(
+      String phone) async {
+    final body = await _client.post('/auth/otp/request', {'phone': phone});
+    final data = body['data'];
+    final resend = data is Map<String, dynamic> && data['resend_after_seconds'] is num
+        ? (data['resend_after_seconds'] as num).toInt()
+        : 60;
+
+    return (
+      message: body['message'] as String? ?? 'کد ورود به بله ارسال شد.',
+      resendAfterSeconds: resend,
+    );
+  }
+
+  /// تأیید کد ۶ رقمی بله و ذخیرهٔ توکن نشست.
+  Future<({String token, AppUser user})> verifyBaleOtp(
+      String phone, String code) async {
+    final body = await _client.post('/auth/otp/verify', {
+      'phone': phone,
+      'code': code,
+      'device_name': await DeviceName.read(),
+    });
+
+    final data = body['data'] as Map<String, dynamic>;
+    final token = data['token'] as String;
+
+    await _client.saveToken(token);
+
+    return (
+      token: token,
+      user: AppUser.fromJson(data['user'] as Map<String, dynamic>),
+    );
+  }
+
   /// Asks for a six-digit code by text.
   ///
   /// Answers the same way whether the number is registered or not — the
