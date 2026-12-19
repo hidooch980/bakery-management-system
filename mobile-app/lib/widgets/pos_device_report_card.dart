@@ -21,6 +21,25 @@ Future<String?> _pickWithCamera(ImageSource source) async {
   return file?.path;
 }
 
+/// پیام روشن فارسی برای خطای باز نشدن دوربین یا گالری.
+String posPhotoPickErrorMessage(Object error, {required bool isCamera}) {
+  if (error is PlatformException) {
+    switch (error.code) {
+      case 'camera_access_denied':
+        return 'دسترسی به دوربین بسته است. از تنظیمات گوشی مجوز دوربین را برای برنامه فعال کنید یا عکس را از گالری انتخاب کنید.';
+      case 'no_available_camera':
+        return 'دوربین روی این گوشی در دسترس نیست. می‌توانید عکس را از گالری انتخاب کنید.';
+      case 'photo_access_denied':
+        return 'دسترسی به گالری بسته است. از تنظیمات گوشی مجوز تصاویر را فعال کنید.';
+      case 'already_active':
+        return 'پنجرهٔ دوربین یا گالری همین الان باز است؛ لحظه‌ای صبر کنید.';
+    }
+  }
+  return isCamera
+      ? 'دوربین باز نشد. دوباره امتحان کنید یا عکس را از گالری انتخاب کنید.'
+      : 'گالری باز نشد. دوباره امتحان کنید.';
+}
+
 /// آنچه برگهٔ ارسال برمی‌گرداند؛ خیرات به تومان است.
 class PosDeviceSubmission {
   const PosDeviceSubmission({
@@ -248,7 +267,9 @@ class _PosDeviceReportSheetState extends State<PosDeviceReportSheet> {
   final _bread = TextEditingController();
   final _charity = TextEditingController();
   String? _photo;
+  bool _picking = false;
   bool _saving = false;
+  String? _photoError;
   String? _error;
 
   @override
@@ -285,11 +306,29 @@ class _PosDeviceReportSheetState extends State<PosDeviceReportSheet> {
   }
 
   Future<void> _pick(ImageSource source) async {
+    if (_picking || _saving) return;
+    setState(() {
+      _picking = true;
+      _photoError = null;
+      _error = null;
+    });
     try {
       final path = await widget.picker(source);
-      if (path != null && mounted) setState(() => _photo = path);
-    } catch (_) {
-      if (mounted) setState(() => _error = 'دوربین یا گالری باز نشد.');
+      if (path != null && mounted) {
+        setState(() {
+          _photo = path;
+          _photoError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _photoError = posPhotoPickErrorMessage(
+              e,
+              isCamera: source == ImageSource.camera,
+            ));
+      }
+    } finally {
+      if (mounted) setState(() => _picking = false);
     }
   }
 
@@ -368,7 +407,9 @@ class _PosDeviceReportSheetState extends State<PosDeviceReportSheet> {
               Expanded(
                 child: FilledButton.icon(
                   key: const Key('pos-device-camera'),
-                  onPressed: _saving ? null : () => _pick(ImageSource.camera),
+                  onPressed: _saving || _picking
+                      ? null
+                      : () => _pick(ImageSource.camera),
                   icon: const Icon(Icons.photo_camera_rounded,
                       size: IconSize.button),
                   label: const Text('گرفتن عکس با دوربین'),
@@ -377,12 +418,24 @@ class _PosDeviceReportSheetState extends State<PosDeviceReportSheet> {
               const SizedBox(width: 8),
               OutlinedButton.icon(
                 key: const Key('pos-device-gallery'),
-                onPressed: _saving ? null : () => _pick(ImageSource.gallery),
+                onPressed: _saving || _picking
+                    ? null
+                    : () => _pick(ImageSource.gallery),
                 icon: const Icon(Icons.photo_library_outlined,
                     size: IconSize.button),
                 label: const Text('انتخاب از گالری'),
               ),
             ]),
+            if (_photoError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  _photoError!,
+                  key: const Key('pos-device-photo-error'),
+                  style:
+                      theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+                ),
+              ),
             if (_editingExisting &&
                 _photo == null &&
                 widget.status.report?.photoUrl != null)

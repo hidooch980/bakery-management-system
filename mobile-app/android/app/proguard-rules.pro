@@ -26,6 +26,10 @@
 -keep class androidx.biometric.** { *; }
 -dontwarn androidx.biometric.**
 
+# ۴) انتخابگر عکس و دوربین (image_picker). کلاس‌های Pigeon و FileProvider
+#    از طریق مانیفست و کانال پیام صدا زده می‌شوند.
+-keep class io.flutter.plugins.imagepicker.** { *; }
+
 # Play Core: فلاتر به آن ارجاع می‌دهد ولی این اپ آن را همراه ندارد
 # (قابلیتِ دانلودِ بخشی از اپ استفاده نمی‌شود). بدون این خط، R8 سرِ
 # ارجاعِ حل‌نشده گله می‌کند و بیلد را می‌خواباند.
