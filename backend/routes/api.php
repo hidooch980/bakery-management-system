@@ -216,6 +216,7 @@ Route::prefix('v1')->group(function () {
         // گزارش روز قبل دستگاه کارتخوان: فروشنده صبح می‌فرستد، مدیر هم می‌تواند.
         Route::middleware('permission:record-sale|view-all-reports')->group(function () {
             Route::get('/pos-device-reports/status', [PosDeviceReportController::class, 'status']);
+            Route::post('/pos-device-reports/parse-photo', [PosDeviceReportController::class, 'parsePhoto']);
             Route::post('/pos-device-reports', [PosDeviceReportController::class, 'store']);
             Route::get('/pos-device-reports/{posDeviceReport}/photo', [PosDeviceReportController::class, 'photo'])
                 ->whereNumber('posDeviceReport');

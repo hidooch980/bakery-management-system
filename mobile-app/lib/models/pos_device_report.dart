@@ -245,3 +245,38 @@ class PosDeviceAlert {
         diff: _intOrNull(j['diff']),
       );
 }
+
+/// نتیجهٔ خواندن خودکار عکس صفحهٔ دستگاه از سرور.
+class PosPhotoParseResult {
+  const PosPhotoParseResult({
+    this.reportDate,
+    this.breadCount,
+    this.charityRial,
+    this.charityToman,
+    this.totalPaidRial,
+    this.bakerPayoutRial,
+    this.mathVerified = false,
+    this.warning,
+  });
+
+  final DateTime? reportDate;
+  final int? breadCount;
+  final int? charityRial;
+  final int? charityToman;
+  final int? totalPaidRial;
+  final int? bakerPayoutRial;
+  final bool mathVerified;
+  final String? warning;
+
+  factory PosPhotoParseResult.fromJson(Map<String, dynamic> j) =>
+      PosPhotoParseResult(
+        reportDate: _date(j['report_date']),
+        breadCount: _intOrNull(j['bread_count']),
+        charityRial: _intOrNull(j['charity_rial']),
+        charityToman: _intOrNull(j['charity_toman']),
+        totalPaidRial: _intOrNull(j['total_paid_rial']),
+        bakerPayoutRial: _intOrNull(j['baker_payout_rial']),
+        mathVerified: j['math_verified'] == true,
+        warning: j['warning'] as String?,
+      );
+}

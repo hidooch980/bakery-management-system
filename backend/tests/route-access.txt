@@ -233,6 +233,7 @@ POST api/v1/logout                                          (any signed-in)
 POST api/v1/my-collections/{customer}/collect               admin, seller
 POST api/v1/penalty-requests                                admin, seller
 POST api/v1/pos-device-reports                              admin, seller
+POST api/v1/pos-device-reports/parse-photo                  admin, seller
 POST api/v1/purchases                                       admin, seller
 POST api/v1/records/{type}/{id}/delete                      admin
 POST api/v1/reset-password                                  (public)

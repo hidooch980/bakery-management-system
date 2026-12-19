@@ -7,6 +7,7 @@ use App\Models\PosDeviceReport;
 use App\Support\CurrentBakery;
 use App\Support\Money;
 use App\Support\PosDeviceReports;
+use App\Support\PosPhotoOcr;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -58,6 +59,18 @@ class PosDeviceReportController extends Controller
                 ->values(),
             'currency' => Money::currency(),
         ]);
+    }
+
+    /** خواندن خودکار تاریخ، تعداد نان و خیرات از روی عکس صفحهٔ دستگاه. */
+    public function parsePhoto(Request $request): JsonResponse
+    {
+        $request->validate([
+            'photo' => ['required', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'],
+        ], [
+            'photo.required' => 'عکس صفحهٔ «گزارش از سامانه» لازم است.',
+        ]);
+
+        return $this->success(PosPhotoOcr::parse($request->file('photo')));
     }
 
     public function store(Request $request): JsonResponse
