@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:bakery_app/screens/admin/payroll_section.dart';
 import 'package:bakery_app/services/api_client.dart';
 import 'package:bakery_app/services/bakery_api.dart';
-import 'package:bakery_app/utils/formatters.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -23,12 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// paid made the phone print «پرداخت شد» with a green tick and refuse the
 /// row — so the wage could not be paid from the phone, and the screen said
 /// it already had been. Somebody is waiting for that money.
-String get _thisPeriod {
-  final now = latinDigits(JalaliFormat.date(DateTime.now()));
-  final parts = now.split('/');
-
-  return parts.length == 3 ? '${parts[0]}/${parts[1]}/01' : now;
-}
+String get _thisPeriod => defaultSalaryPeriod(DateTime.now());
 
 String _slip({required bool isPaid}) =>
     '{"id":5,"user":{"id":1,"name":"عبدالناصر"},'

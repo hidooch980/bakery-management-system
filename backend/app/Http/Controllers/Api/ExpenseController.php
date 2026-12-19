@@ -11,8 +11,10 @@ use App\Support\Money;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ExpenseController extends Controller
 {
@@ -38,6 +40,7 @@ class ExpenseController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'numeric', 'min:0'],
             'spent_on' => ['nullable', 'string', 'max:20'],
+            'covered_month' => ['nullable', 'string', 'max:20'],
             'note' => ['nullable', 'string', 'max:500'],
             'bank_account_id' => ['nullable', 'exists:bank_accounts,id'],
             // Says the money came out of the till instead. Without it the
@@ -90,6 +93,7 @@ class ExpenseController extends Controller
                 'amount' => Money::toToman($data['amount']),
                 // Accepts either a Jalali date or a Gregorian one; defaults to today.
                 'spent_on' => Jalali::parseFlexible($data['spent_on'] ?? null) ?? now(),
+                'covered_month' => $this->parseCoveredMonth($data['covered_month'] ?? null),
                 'note' => $data['note'] ?? null,
                 // An expense recorded from the app never named an account, so it
                 // never came off the bank — the panel defaulted it and the app
@@ -116,12 +120,17 @@ class ExpenseController extends Controller
             'title' => ['sometimes', 'string', 'max:255'],
             'amount' => ['sometimes', 'numeric', 'min:0'],
             'spent_on' => ['sometimes', 'string', 'max:20'],
+            'covered_month' => ['sometimes', 'nullable', 'string', 'max:20'],
             'note' => ['sometimes', 'nullable', 'string', 'max:500'],
             'bank_account_id' => ['sometimes', 'nullable', 'exists:bank_accounts,id'],
         ]);
 
         if (isset($data['spent_on'])) {
             $data['spent_on'] = Jalali::parseFlexible($data['spent_on']) ?? $expense->spent_on;
+        }
+
+        if (array_key_exists('covered_month', $data)) {
+            $data['covered_month'] = $this->parseCoveredMonth($data['covered_month']);
         }
 
         if (isset($data['amount'])) {
@@ -148,6 +157,123 @@ class ExpenseController extends Controller
                 'label' => $label,
             ])->values()
         );
+    }
+
+    /**
+     * Monthly lump-sum insurance tracker (separate from salaries, 2-month lag).
+     *
+     * Each month's payment covers the insurance from two Jalali months earlier.
+     */
+    public function insuranceSummary(): JsonResponse
+    {
+        [$thisStart] = Jalali::currentMonthRange();
+        [$oneAgoStart] = Jalali::monthRangeFor($thisStart->copy()->subDay());
+        [$dueMonthStart] = Jalali::monthRangeFor($oneAgoStart->copy()->subDay());
+
+        $expenses = Expense::with('user:id,name')
+            ->where('category', 'insurance')
+            ->whereNotNull('covered_month')
+            ->orderByDesc('spent_on')
+            ->get();
+
+        $byMonth = [];
+        foreach ($expenses as $expense) {
+            [$mStart] = Jalali::monthRangeFor($expense->covered_month);
+            $key = $mStart->toDateString();
+            // Keep the latest payment if more than one row covers the same month.
+            if (! isset($byMonth[$key])) {
+                $byMonth[$key] = $expense;
+            }
+        }
+
+        // Start from the earliest recorded covered_month or 6 months before current month.
+        $cursor = $thisStart->copy();
+        for ($i = 0; $i < 6; $i++) {
+            [$cursor] = Jalali::monthRangeFor($cursor->copy()->subDay());
+        }
+
+        if ($expenses->isNotEmpty()) {
+            $earliest = $expenses->min('covered_month');
+            if ($earliest !== null) {
+                [$earliestStart] = Jalali::monthRangeFor($earliest);
+                if ($earliestStart->lt($cursor)) {
+                    $cursor = $earliestStart;
+                }
+            }
+        }
+
+        $months = [];
+        $walk = $cursor->copy();
+        $guard = 0;
+        while ($walk->lte($thisStart) && $guard < 36) {
+            [$mStart, $mEnd] = Jalali::monthRangeFor($walk);
+            $key = $mStart->toDateString();
+            $expense = $byMonth[$key] ?? null;
+
+            if ($expense !== null) {
+                $status = 'paid';
+                $statusLabel = 'پرداخت‌شده';
+            } elseif ($mStart->lt($dueMonthStart)) {
+                $status = 'overdue';
+                $statusLabel = 'عقب‌افتاده';
+            } elseif ($mStart->equalTo($dueMonthStart)) {
+                $status = 'due';
+                $statusLabel = 'سررسید این ماه';
+            } else {
+                $status = 'upcoming';
+                $statusLabel = 'هنوز سررسید نشده';
+            }
+
+            $months[] = [
+                'month_start' => $key,
+                'month_jalali' => Jalali::date($mStart),
+                'month_label' => Jalali::monthLabel($mStart),
+                'status' => $status,
+                'status_label' => $statusLabel,
+                'expense' => $expense ? $this->payload($expense) : null,
+            ];
+
+            $walk = $mEnd->copy()->addDay()->startOfDay();
+            $guard++;
+        }
+
+        // Default to the oldest unpaid overdue/due month, or the 2-month-lag month if caught up.
+        $defaultRow = collect($months)->first(
+            fn (array $m) => in_array($m['status'], ['overdue', 'due'], true)
+        );
+        $defaultJalali = $defaultRow['month_jalali'] ?? Jalali::date($dueMonthStart);
+        $defaultLabel = $defaultRow['month_label'] ?? Jalali::monthLabel($dueMonthStart);
+
+        return $this->success([
+            'current_month_jalali' => Jalali::date($thisStart),
+            'current_month_label' => Jalali::monthLabel($thisStart),
+            'due_month_jalali' => Jalali::date($dueMonthStart),
+            'due_month_label' => Jalali::monthLabel($dueMonthStart),
+            'default_month_jalali' => $defaultJalali,
+            'default_month_label' => $defaultLabel,
+            'months' => $months,
+        ]);
+    }
+
+    /**
+     * Parses and normalizes a covered_month value to the 1st of its Jalali month.
+     */
+    private function parseCoveredMonth(?string $value): ?Carbon
+    {
+        if (blank($value)) {
+            return null;
+        }
+
+        $parsed = Jalali::parseFlexible($value);
+        if ($parsed === null) {
+            throw ValidationException::withMessages([
+                'covered_month' => ['ماه بیمه نامعتبر است. قالب درست: ۱۴۰۵/۰۵/۰۱'],
+            ]);
+        }
+
+        [$monthStart] = Jalali::monthRangeFor($parsed);
+
+        return $monthStart;
     }
 
     /**
@@ -204,6 +330,10 @@ class ExpenseController extends Controller
             'amount_formatted' => Money::format($expense->amount),
             'spent_on' => $expense->spent_on?->toDateString(),
             'spent_on_jalali' => $expense->spent_on_jalali,
+            'covered_month' => $expense->covered_month?->toDateString(),
+            'covered_month_jalali' => $expense->covered_month_jalali,
+            'covered_month_label' => $expense->covered_month_label,
+            'bank_account_id' => $expense->bank_account_id,
             'note' => $expense->note,
             'user' => $expense->relationLoaded('user') ? $expense->user?->only(['id', 'name']) : null,
         ];

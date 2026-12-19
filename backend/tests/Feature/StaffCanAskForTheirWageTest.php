@@ -11,6 +11,7 @@ use App\Support\Money;
 use Database\Seeders\BakerySeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -38,6 +39,9 @@ class StaffCanAskForTheirWageTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        [, $monthEnd] = Jalali::currentMonthRange();
+        Carbon::setTestNow($monthEnd->copy()->setTime(12, 0));
 
         $this->seed(RolesAndPermissionsSeeder::class);
         $this->seed(BakerySeeder::class);
@@ -255,5 +259,11 @@ class StaffCanAskForTheirWageTest extends TestCase
 
         $this->assertCount(1, $rows);
         $this->assertSame('در انتظار پرداخت', $rows[0]['status_label']);
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
     }
 }

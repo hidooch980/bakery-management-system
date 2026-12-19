@@ -1454,6 +1454,9 @@ class BakeryApi {
     required String category,
     required String title,
     required double amount,
+    String? spentOn,
+    String? coveredMonth,
+    int? bankAccountId,
     String? note,
     bool force = false,
   }) async {
@@ -1463,6 +1466,10 @@ class BakeryApi {
         'category': category,
         'title': title,
         'amount': amount,
+        if (spentOn != null && spentOn.isNotEmpty) 'spent_on': spentOn,
+        if (coveredMonth != null && coveredMonth.isNotEmpty)
+          'covered_month': coveredMonth,
+        if (bankAccountId != null) 'bank_account_id': bankAccountId,
         // «بله، واقعاً دو بار پرداختیم.» The server refuses a cost already
         // filed today in the same category for the same money with a 409;
         // this is the second attempt saying it was read.
@@ -1473,6 +1480,32 @@ class BakeryApi {
     );
 
     return body['queued'] == true;
+  }
+
+  Future<Map<String, dynamic>> insuranceSummary() async {
+    final body = await _client.getCached('/expenses/insurance-summary');
+    return (body['data'] as Map?)?.cast<String, dynamic>() ??
+        const <String, dynamic>{};
+  }
+
+  Future<void> updateExpense(
+    int id, {
+    String? title,
+    double? amount,
+    String? spentOn,
+    String? coveredMonth,
+    int? bankAccountId,
+    String? note,
+  }) async {
+    await _client.put('/expenses/$id', {
+      if (title != null) 'title': title,
+      if (amount != null) 'amount': amount,
+      if (spentOn != null && spentOn.isNotEmpty) 'spent_on': spentOn,
+      if (coveredMonth != null && coveredMonth.isNotEmpty)
+        'covered_month': coveredMonth,
+      if (bankAccountId != null) 'bank_account_id': bankAccountId,
+      if (note != null) 'note': note,
+    });
   }
 
   /// Money in.

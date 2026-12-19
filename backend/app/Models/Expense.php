@@ -74,6 +74,7 @@ class Expense extends Model
         'title',
         'amount',
         'spent_on',
+        'covered_month',
         'bank_account_id',
         'note',
     ];
@@ -120,6 +121,7 @@ class Expense extends Model
     {
         return [
             'spent_on' => 'date',
+            'covered_month' => 'date',
             'amount' => 'decimal:2',
         ];
     }
@@ -142,6 +144,16 @@ class Expense extends Model
     public function getSpentOnJalaliAttribute(): ?string
     {
         return Jalali::date($this->spent_on);
+    }
+
+    public function getCoveredMonthJalaliAttribute(): ?string
+    {
+        return $this->covered_month ? Jalali::date($this->covered_month) : null;
+    }
+
+    public function getCoveredMonthLabelAttribute(): ?string
+    {
+        return $this->covered_month ? Jalali::monthLabel($this->covered_month) : null;
     }
 
     // ------------------------------------------------- bank posting

@@ -62,6 +62,7 @@ GET api/v1/dough-entries/my-history                         admin, dough_maker, 
 GET api/v1/dough-entries/pending                            admin, chane_gir, seller
 GET api/v1/expenses                                         admin
 GET api/v1/expenses/categories                              admin
+GET api/v1/expenses/insurance-summary                       admin
 GET api/v1/flour-allocations                                admin, seller
 GET api/v1/flour-allocations/current                        admin, seller
 GET api/v1/flour-sales/options                              admin, seller

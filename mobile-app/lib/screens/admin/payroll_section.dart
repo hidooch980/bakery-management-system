@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shamsi_date/shamsi_date.dart';
 
 import '../../models/bank_account.dart';
 import '../../models/payroll.dart';
@@ -12,11 +13,71 @@ import 'adjustment_sheet.dart';
 import 'staff_account_screen.dart';
 import 'salary_settlement_review.dart';
 import 'admin_home_screen.dart';
+import 'insurance_section.dart';
+
+
+enum _PayrollTab { salary, insurance }
+
+String _two(int n) => n.toString().padLeft(2, '0');
+
+const _faMonths = [
+  'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
+  'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
+];
+
+String _jalaliPeriodStart(Jalali j) => '${j.year}/${_two(j.month)}/01';
+
+String _jalaliMonthLabel(String periodStart) {
+  final parts = latinDigits(periodStart).split('/');
+  if (parts.length < 2) return persianDigits(periodStart);
+  final y = int.tryParse(parts[0]);
+  final m = int.tryParse(parts[1]);
+  if (y == null || m == null || m < 1 || m > 12) return persianDigits(periodStart);
+  return '${_faMonths[m - 1]} ${persianDigits('$y')}';
+}
+
+/// ماه پیش‌فرض حقوق: آخرین ماهِ تمام‌شده، و در روز آخر ماه همان ماه جاری.
+String defaultSalaryPeriod(DateTime now) {
+  final j = Jalali.fromDateTime(now.toLocal());
+  if (j.day >= j.monthLength) {
+    return _jalaliPeriodStart(j);
+  }
+  final prev =
+      j.month == 1 ? Jalali(j.year - 1, 12, 1) : Jalali(j.year, j.month - 1, 1);
+  return _jalaliPeriodStart(prev);
+}
+
+List<String> recentSalaryPeriods(DateTime now, {int count = 5}) {
+  var j = Jalali.fromDateTime(now.toLocal());
+  j = Jalali(j.year, j.month, 1);
+  final list = <String>[];
+  for (var i = 0; i < count; i++) {
+    list.add(_jalaliPeriodStart(j));
+    j = j.month == 1 ? Jalali(j.year - 1, 12, 1) : Jalali(j.year, j.month - 1, 1);
+  }
+  return list;
+}
+
+/// حقوق هر ماه فقط از روز آخر همان ماه شمسی قابل پرداخت است.
+bool isSalaryPeriodPayable(String periodStart, DateTime now) {
+  final parts = latinDigits(periodStart).split('/');
+  if (parts.length < 2) return true;
+  final y = int.tryParse(parts[0]);
+  final m = int.tryParse(parts[1]);
+  if (y == null || m == null || m < 1 || m > 12) return true;
+  final first = Jalali(y, m, 1);
+  final lastDay = Jalali(y, m, first.monthLength);
+  final today = Jalali.fromDateTime(now.toLocal());
+  if (today.year != lastDay.year) return today.year > lastDay.year;
+  if (today.month != lastDay.month) return today.month > lastDay.month;
+  return today.day >= lastDay.day;
+}
 
 class PayrollSection extends StatefulWidget {
-  const PayrollSection({super.key, required this.api});
+  const PayrollSection({super.key, required this.api, this.now});
 
   final BakeryApi api;
+  final DateTime? now;
 
   @override
   State<PayrollSection> createState() => _PayrollSectionState();
@@ -35,10 +96,15 @@ class _PayrollSectionState extends State<PayrollSection> {
 
   late Future<_Payroll> _data;
   bool _paymentOpen = false;
+  _PayrollTab _tab = _PayrollTab.salary;
+  late String _selectedPeriod;
+
+  DateTime get _now => widget.now ?? DateTime.now();
 
   @override
   void initState() {
     super.initState();
+    _selectedPeriod = defaultSalaryPeriod(_now);
     _data = _load();
   }
 
@@ -69,12 +135,7 @@ class _PayrollSectionState extends State<PayrollSection> {
     if (saved == true) _reload();
   }
 
-  String get _thisPeriod {
-    final now = latinDigits(JalaliFormat.date(DateTime.now()));
-    final parts = now.split('/');
-
-    return parts.length == 3 ? '${parts[0]}/${parts[1]}/01' : now;
-  }
+  String get _thisPeriod => _selectedPeriod;
 
   /// در زمان باز بودن فرم و انتظار پاسخ، مسیر پرداخت دوباره اجرا نمی‌شود.
   Future<void> _withPayment(Future<void> Function() action) async {
@@ -145,7 +206,12 @@ class _PayrollSectionState extends State<PayrollSection> {
     final result = await showModalBottomSheet<_PayInput>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _PaySheet(person: person, accounts: accounts),
+      builder: (_) => _PaySheet(
+        person: person,
+        accounts: accounts,
+        periodLabel: _jalaliMonthLabel(period),
+        defaultPaidOn: persianDigits(JalaliFormat.date(_now)),
+      ),
     );
 
     if (result == null || !mounted) return;
@@ -199,7 +265,7 @@ class _PayrollSectionState extends State<PayrollSection> {
         recoverBread: result.recoverBread,
         recoverSellerDebt: result.recoverSellerDebt,
         attemptKey: _writes.nameFor(intent),
-        paidOn: JalaliFormat.date(DateTime.now()),
+        paidOn: latinDigits(result.paidOn),
         bankAccountId: result.accountId,
         note: result.note,
       );
@@ -267,8 +333,14 @@ class _PayrollSectionState extends State<PayrollSection> {
         final slips = snapshot.data!.slips;
         final accounts = snapshot.data!.accounts;
 
+        final periods = recentSalaryPeriods(_now);
+        final activePeriod =
+            periods.contains(_selectedPeriod) ? _selectedPeriod : periods.first;
+        final activeLabel = _jalaliMonthLabel(activePeriod);
+        final payable = isSalaryPeriodPayable(activePeriod, _now);
+
         final thisPeriod =
-            slips.where((s) => s.periodStartJalali == _thisPeriod);
+            slips.where((s) => latinDigits(s.periodStartJalali) == activePeriod);
 
         final paidThisPeriod =
             thisPeriod.where((s) => s.isPaid).map((s) => s.userId).toSet();
@@ -278,10 +350,88 @@ class _PayrollSectionState extends State<PayrollSection> {
             slip.userId: slip,
         };
 
-        return AdminSection(
-          title: 'حقوق کارکنان',
+        final tabs = Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: SegmentedButton<_PayrollTab>(
+            key: const ValueKey('payroll-insurance-tabs'),
+            segments: const [
+              ButtonSegment(
+                value: _PayrollTab.salary,
+                label: Text('پرداخت حقوق'),
+                icon: Icon(Icons.payments_outlined),
+              ),
+              ButtonSegment(
+                value: _PayrollTab.insurance,
+                label: Text('پرداخت بیمه'),
+                icon: Icon(Icons.health_and_safety_outlined),
+              ),
+            ],
+            selected: {_tab},
+            onSelectionChanged: (s) => setState(() => _tab = s.first),
+          ),
+        );
+
+        if (_tab == _PayrollTab.insurance) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              tabs,
+              InsuranceSection(
+                api: widget.api,
+                accounts: accounts,
+                now: widget.now,
+              ),
+            ],
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            tabs,
+            AdminSection(
+          title: 'پرداخت حقوق $activeLabel',
           icon: Icons.payments_rounded,
           children: [
+            DropdownButtonFormField<String>(
+              key: const ValueKey('salary-month-dropdown'),
+              initialValue: activePeriod,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'ماه حقوق',
+                prefixIcon: Icon(Icons.calendar_month_rounded),
+              ),
+              items: [
+                for (final p in periods)
+                  DropdownMenuItem(
+                    value: p,
+                    child: Text(
+                      '${_jalaliMonthLabel(p)} — ${slips.any((s) => latinDigits(s.periodStartJalali) == p && s.isPaid) ? 'پرداخت‌شده' : 'پرداخت‌نشده'}',
+                    ),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _selectedPeriod = v);
+              },
+            ),
+            const SizedBox(height: 10),
+            if (!payable)
+              Container(
+                key: const ValueKey('salary-month-blocked'),
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.attention.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  'حقوق $activeLabel از روز آخر $activeLabel قابل پرداخت است.',
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: AppColors.attention),
+                ),
+              ),
             if (_paymentOpen) ...[
               const Text('در حال بررسی تسویه؛ این مرحله را کامل کنید.'),
             ],
@@ -329,9 +479,14 @@ class _PayrollSectionState extends State<PayrollSection> {
                 else
                   AdminRow(
                     label: person.displayName,
-                    value: person.monthlySalaryFormatted,
-                    icon: Icons.arrow_circle_left_rounded,
-                    onTap: () => _pay(person, accounts),
+                    value: payable
+                        ? person.monthlySalaryFormatted
+                        : '${person.monthlySalaryFormatted} (پایان ماه)',
+                    icon: payable
+                        ? Icons.arrow_circle_left_rounded
+                        : Icons.lock_clock_outlined,
+                    color: payable ? null : AppColors.moneyNeutral,
+                    onTap: payable ? () => _pay(person, accounts) : null,
                   ),
                 if (person.hasRequested && !paidThisPeriod.contains(person.id))
                   Padding(
@@ -402,6 +557,8 @@ class _PayrollSectionState extends State<PayrollSection> {
                 ),
             ],
           ],
+        ),
+          ],
         );
       },
     );
@@ -416,14 +573,22 @@ typedef _PayInput = ({
   bool recoverBread,
   bool recoverSellerDebt,
   int? accountId,
+  String paidOn,
   String? note,
 });
 
 class _PaySheet extends StatefulWidget {
-  const _PaySheet({required this.person, required this.accounts});
+  const _PaySheet({
+    required this.person,
+    required this.accounts,
+    required this.periodLabel,
+    required this.defaultPaidOn,
+  });
 
   final Employee person;
   final List<BankAccount> accounts;
+  final String periodLabel;
+  final String defaultPaidOn;
 
   @override
   State<_PaySheet> createState() => _PaySheetState();
@@ -438,6 +603,7 @@ class _PaySheetState extends State<_PaySheet> {
   late final TextEditingController _base;
   late final TextEditingController _bonus;
   late final TextEditingController _deduction;
+  late final TextEditingController _paidOn;
   final _note = TextEditingController();
 
   int? _accountId;
@@ -452,6 +618,7 @@ class _PaySheetState extends State<_PaySheet> {
         ? suggested
         : (widget.accounts.isEmpty ? null : widget.accounts.first.id);
 
+    _paidOn = TextEditingController(text: widget.defaultPaidOn);
     _base = TextEditingController(
       text: widget.person.monthlySalary == 0
           ? ''
@@ -476,6 +643,7 @@ class _PaySheetState extends State<_PaySheet> {
     _base.dispose();
     _bonus.dispose();
     _deduction.dispose();
+    _paidOn.dispose();
     _note.dispose();
     super.dispose();
   }
@@ -522,11 +690,19 @@ class _PaySheetState extends State<_PaySheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'حقوق ${widget.person.displayName}',
+                'پرداخت حقوق ${widget.periodLabel} — ${widget.person.displayName}',
                 style: theme.textTheme.titleLarge
                     ?.copyWith(fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 20),
+              TextField(
+                key: const ValueKey('salary-paid-on-field'),
+                controller: _paidOn,
+                decoration: const InputDecoration(
+                  labelText: 'تاریخ واقعی پرداخت',
+                ),
+              ),
+              const SizedBox(height: 12),
               _Field(
                   controller: _base, label: 'حقوق پایه', onChanged: _refresh),
               const SizedBox(height: 12),
@@ -696,6 +872,9 @@ class _PaySheetState extends State<_PaySheet> {
                           recoverSellerDebt:
                               _recoverSellerDebt && widget.person.isSeller,
                           accountId: _accountId,
+                          paidOn: _paidOn.text.trim().isEmpty
+                              ? widget.defaultPaidOn
+                              : _paidOn.text.trim(),
                           note: _note.text.trim().isEmpty
                               ? null
                               : _note.text.trim(),

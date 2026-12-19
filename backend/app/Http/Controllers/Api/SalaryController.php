@@ -57,11 +57,25 @@ class SalaryController extends Controller
 
         $this->validateGross($data);
         SameBakery::or404(User::findOrFail($data['user_id']));
-        $periodStart = Jalali::parseFlexible($data['period_start']);
+        $parsedPeriod = Jalali::parseFlexible($data['period_start']);
 
-        if ($periodStart === null) {
+        if ($parsedPeriod === null) {
             throw ValidationException::withMessages([
                 'period_start' => ['تاریخ دوره نامعتبر است. قالب درست: ۱۴۰۵/۰۵/۰۱'],
+            ]);
+        }
+
+        // Always normalize to the 1st of the chosen Jalali month so every
+        // slip for the same month shares one canonical period_start.
+        [$periodStart, $periodEnd] = Jalali::monthRangeFor($parsedPeriod);
+
+        // Salaries apply at the end of each Jalali month: refuse a month
+        // that has not yet reached its last day.
+        if (now()->startOfDay()->lt($periodEnd->copy()->startOfDay())) {
+            $monthLabel = Jalali::monthLabel($periodStart);
+
+            throw ValidationException::withMessages([
+                'period_start' => ["حقوق {$monthLabel} از روز آخر {$monthLabel} قابل پرداخت است."],
             ]);
         }
 

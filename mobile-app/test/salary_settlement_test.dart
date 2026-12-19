@@ -6,7 +6,6 @@ import 'package:bakery_app/screens/admin/payroll_section.dart';
 import 'package:bakery_app/screens/admin/salary_settlement_review.dart';
 import 'package:bakery_app/services/api_client.dart';
 import 'package:bakery_app/services/bakery_api.dart';
-import 'package:bakery_app/utils/formatters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -77,10 +76,7 @@ class _Api extends BakeryApi {
   }
 }
 
-String get _period {
-  final parts = latinDigits(JalaliFormat.date(DateTime.now())).split('/');
-  return '${parts[0]}/${parts[1]}/01';
-}
+String get _period => defaultSalaryPeriod(DateTime.now());
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
