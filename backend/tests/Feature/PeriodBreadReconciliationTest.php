@@ -179,6 +179,52 @@ class PeriodBreadReconciliationTest extends TestCase
             ->assertJsonPath('data.periods.0.bread_remainder', 9);
     }
 
+    public function test_whole_period_returns_cumulative_totals_status_and_breakdown(): void
+    {
+        // Three periods of 10 sacks each => 640 loaves per period, 1920 total.
+        $allocation = $this->allocationOf(30);
+        $periods = $allocation->periods->sortBy('period_number')->values();
+
+        // Period 1: sold 440 => +200 remaining
+        $this->sellOnCard(440, within: $periods[0]->starts_on);
+        // Period 2: sold 690 => -50 over quota
+        $this->sellOnCard(690, within: $periods[1]->starts_on);
+        // Period 3: sold 640 => 0 exact
+        $this->sellOnCard(640, within: $periods[2]->starts_on);
+
+        // Net: 1920 allowed - 1770 baked = +150 remaining.
+        $this->actingAs($this->admin, 'sanctum')
+            ->getJson('/api/v1/flour-allocations/current')
+            ->assertOk()
+            ->assertJsonPath('data.whole_period.allocated_bread_count', 1920)
+            ->assertJsonPath('data.whole_period.card_bread_count', 1770)
+            ->assertJsonPath('data.whole_period.bread_remainder', 150)
+            ->assertJsonPath('data.whole_period.status', 'remaining')
+            ->assertJsonCount(3, 'data.whole_period.breakdown')
+            ->assertJsonPath('data.whole_period.breakdown.0.bread_remainder', 200)
+            ->assertJsonPath('data.whole_period.breakdown.1.bread_remainder', -50)
+            ->assertJsonPath('data.whole_period.breakdown.2.bread_remainder', 0);
+    }
+
+    public function test_whole_period_status_turns_over_when_baked_exceeds_quota(): void
+    {
+        $allocation = $this->allocationOf(3); // 64 loaves per period, 192 total
+        $periods = $allocation->periods->sortBy('period_number')->values();
+
+        $this->sellOnCard(100, within: $periods[0]->starts_on);
+        $this->sellOnCard(100, within: $periods[1]->starts_on);
+        $this->sellOnCard(42, within: $periods[2]->starts_on);
+
+        // 192 - 242 = -50 => over
+        $this->actingAs($this->admin, 'sanctum')
+            ->getJson('/api/v1/flour-allocations/current')
+            ->assertOk()
+            ->assertJsonPath('data.whole_period.allocated_bread_count', 192)
+            ->assertJsonPath('data.whole_period.card_bread_count', 242)
+            ->assertJsonPath('data.whole_period.bread_remainder', -50)
+            ->assertJsonPath('data.whole_period.status', 'over');
+    }
+
     // ---------------------------------------------------------- helpers
 
     private function sellOnCard(int $breadCount, $within, float $amount = 100_000): void

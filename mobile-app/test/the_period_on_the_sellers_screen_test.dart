@@ -168,12 +168,13 @@ void main() {
   testWidgets('the four figures are on the seller\'s page', (tester) async {
     await pump(tester, _allocation(allocated: 24000, sold: 19600));
 
-    // One heading, and the three labels once per card — the running
-    // period and the three added up.
+    // One heading, individual period card untouched on default tab,
+    // plus the «دوره کل» tab pill beside it.
     expect(find.text('سهمیه دوره'), findsOneWidget);
-    expect(find.text('نان دوره'), findsNWidgets(2));
-    expect(find.text('فروش کارتخوان'), findsNWidgets(2));
-    expect(find.text('باقی‌مانده'), findsNWidgets(2));
+    expect(find.text('نان دوره'), findsOneWidget);
+    expect(find.text('فروش کارتخوان'), findsOneWidget);
+    expect(find.text('باقی‌مانده'), findsOneWidget);
+    expect(find.byKey(const Key('period-tab-whole')), findsOneWidget);
 
     // The running period's own figures.
     expect(find.text('24000'), findsOneWidget);
@@ -200,9 +201,10 @@ void main() {
     expect(find.text('400 نان'), findsOneWidget);
     expect(find.textContaining('-'), findsNothing);
 
-    // The card below is a different sum and is not over: the two cards
-    // answer for themselves rather than sharing one verdict.
-    expect(find.text('باقی‌مانده'), findsOneWidget);
+    // Switching to «دوره کل» shows the total verdict independently.
+    await tester.tap(find.byKey(const Key('period-tab-whole')));
+    await tester.pumpAndSettle();
+    expect(find.text('۳,۵۱۴ نان مانده از سهمیه'), findsOneWidget);
   });
 
   testWidgets('a shop with no quota recorded shows nothing, not an error',
@@ -214,34 +216,21 @@ void main() {
     expect(find.text('سهمیه دوره'), findsNothing);
   });
 
-  testWidgets('the whole period is on the page too', (tester) async {
-    // «برای فروشنده دوباره کل دوره نمایش بده». The owner has had this on
-    // their screen for a while; the seller had to add it up off three
-    // numbers nobody showed them.
-    await pump(tester, _allocation(allocated: 24000, sold: 19600));
-
-    expect(find.text('کل دوره (۵ تا ۴ ماه بعد)'), findsOneWidget);
-    expect(find.text('23295'), findsOneWidget);
-    expect(find.text('19781'), findsOneWidget);
-    expect(find.text('3514 نان'), findsOneWidget);
-  });
-
-  testWidgets('the total is told apart from the period above it',
+  testWidgets('the whole period is reachable via its own clear tab',
       (tester) async {
-    // Two cards in a column read as two periods — or worse, as the
-    // second correcting the first — unless something between them says
-    // what the second one is.
     await pump(tester, _allocation(allocated: 24000, sold: 19600));
 
-    final rule = find.text('کل دوره (۵ تا ۴ ماه بعد)');
-    final running = find.text('دوره سوم');
+    final wholeTab = find.byKey(const Key('period-tab-whole'));
+    expect(wholeTab, findsOneWidget);
+    await tester.tap(wholeTab);
+    await tester.pumpAndSettle();
 
-    expect(rule, findsOneWidget);
-    expect(
-      tester.getCenter(rule).dy,
-      greaterThan(tester.getCenter(running).dy),
-      reason: 'جمعِ سه دوره باید زیر دورهٔ جاری بیاید، نه بالایش.',
-    );
+    expect(find.byKey(const Key('total-period-view')), findsOneWidget);
+    expect(find.text('۳,۵۱۴ نان مانده از سهمیه'), findsOneWidget);
+    expect(find.text('۲۳,۲۹۵'), findsOneWidget);
+    expect(find.text('۱۹,۷۸۱'), findsOneWidget);
+    expect(find.text('+۳,۵۱۴'), findsOneWidget);
+    expect(find.textContaining('اضافه'), findsNothing);
   });
 
   testWidgets('a quota with no total yet shows the period alone',
@@ -256,7 +245,7 @@ void main() {
 
     expect(find.text('سهمیه دوره'), findsOneWidget);
     expect(find.text('نان دوره'), findsOneWidget);
-    expect(find.text('کل دوره (۵ تا ۴ ماه بعد)'), findsNothing);
+    expect(find.byKey(const Key('period-tab-whole')), findsNothing);
   });
 
   /// Mounts the workbench under something that can bump the revision the
@@ -377,11 +366,15 @@ void main() {
     whole['working_days'] = 30;
     await pump(tester, allocation);
 
-    expect(find.text('سهم روزانه آرد'), findsNWidgets(2));
+    expect(find.text('سهم روزانه آرد'), findsOneWidget);
     expect(find.text('12.5 کیسه در روز کاری'), findsOneWidget);
-    expect(find.text('10.25 کیسه در روز کاری'), findsOneWidget);
     expect(find.text('24000'), findsOneWidget);
-    expect(find.text('23295'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('period-tab-whole')));
+    await tester.pumpAndSettle();
+    expect(find.text('سهم روزانه آرد'), findsOneWidget);
+    expect(find.text('10.25 کیسه در روز کاری'), findsOneWidget);
+    expect(find.text('۲۳,۲۹۵'), findsOneWidget);
   });
 
   testWidgets('فروشنده دوره روزانه مستقل را کنار دوره جاری می‌بیند', (tester) async {

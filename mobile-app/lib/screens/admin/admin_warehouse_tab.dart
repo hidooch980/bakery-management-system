@@ -8,6 +8,7 @@ import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
 import '../../widgets/daily_flour_quota.dart';
+import '../../widgets/total_period_view.dart';
 import '../../widgets/daily_flour_period_card.dart';
 import '../../widgets/admin_detail_group.dart';
 import '../shared/deliveries_screen.dart';
@@ -339,17 +340,12 @@ class _AdminWarehouseTabState extends State<AdminWarehouseTab> {
         ],
       ),
       const SizedBox(height: 14),
-      for (final period in periods.cast<Map<String, dynamic>>())
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: _PeriodCard(period: period),
-        ),
-      // جمع سه دوره برای ماه نانوایی از پنجم تا چهارم، با محاسبه سرور نمایش داده می‌شود.
-      if (quota['whole_period'] is Map<String, dynamic>)
-        _PeriodCard(
-          period: keyedGroup(quota['whole_period']),
-          isTotal: true,
-        ),
+      _QuotaPeriodsSection(
+        periods: periods.cast<Map<String, dynamic>>().toList(),
+        wholePeriod: quota['whole_period'] is Map<String, dynamic>
+            ? keyedGroup(quota['whole_period'])
+            : null,
+      ),
     ];
   }
 
@@ -382,10 +378,7 @@ class _AdminWarehouseTabState extends State<AdminWarehouseTab> {
 
 /// کارت سهمیه یکی از سه دوره یا جمع کل آن‌ها با نوار مصرف.
 class _PeriodCard extends StatelessWidget {
-  const _PeriodCard({required this.period, this.isTotal = false});
-
-  /// جمع ماه پنجم تا چهارم، دوره جاری نیست و کادر دوره جاری را نمی‌گیرد.
-  final bool isTotal;
+  const _PeriodCard({required this.period});
 
   final Map<String, dynamic> period;
 
@@ -503,34 +496,7 @@ class _PeriodCard extends StatelessWidget {
       ),
     );
 
-    if (!isTotal) return card;
-
-    // جمع ماه با جداکننده مشخص می‌شود تا دوره چهارم برداشت نشود.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(
-            children: [
-              Expanded(child: Divider(color: scheme.outlineVariant)),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Text(
-                  'جمع هر سه دوره',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
-              ),
-              Expanded(child: Divider(color: scheme.outlineVariant)),
-            ],
-          ),
-        ),
-        card,
-      ],
-    );
+    return card;
   }
 }
 
@@ -688,6 +654,68 @@ class _BreadRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// تب‌های دوره‌های تکی (بدون تغییر) و «دوره کل» خوانا در تب سهمیهٔ مدیر.
+class _QuotaPeriodsSection extends StatefulWidget {
+  const _QuotaPeriodsSection({
+    required this.periods,
+    required this.wholePeriod,
+  });
+
+  final List<Map<String, dynamic>> periods;
+  final Map<String, dynamic>? wholePeriod;
+
+  @override
+  State<_QuotaPeriodsSection> createState() => _QuotaPeriodsSectionState();
+}
+
+class _QuotaPeriodsSectionState extends State<_QuotaPeriodsSection> {
+  late int _selectedIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedIndex = _defaultIndex();
+  }
+
+  int _defaultIndex() {
+    final currentIdx =
+        widget.periods.indexWhere((p) => p['is_current'] == true);
+    if (currentIdx >= 0) return currentIdx;
+    if (widget.periods.isNotEmpty) return 0;
+    return PeriodTabsBar.wholePeriodIndex;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.periods.isEmpty && widget.wholePeriod == null) {
+      return const SizedBox.shrink();
+    }
+
+    final showWhole = _selectedIndex == PeriodTabsBar.wholePeriodIndex &&
+        widget.wholePeriod != null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PeriodTabsBar(
+          periods: widget.periods,
+          hasWholePeriod: widget.wholePeriod != null,
+          selectedIndex: _selectedIndex,
+          onSelected: (index) => setState(() => _selectedIndex = index),
+        ),
+        if (showWhole)
+          TotalPeriodView(
+            wholePeriod: widget.wholePeriod!,
+            periods: widget.periods,
+            showDailyQuota: true,
+          )
+        else if (_selectedIndex >= 0 && _selectedIndex < widget.periods.length)
+          _PeriodCard(period: widget.periods[_selectedIndex]),
+      ],
     );
   }
 }

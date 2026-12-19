@@ -84,10 +84,15 @@ void main() {
       'باز کردن سهمیه در انبار سهم روزانه دوره و جمع ماه را نشان می‌دهد',
       (tester) async {
     await show(tester);
-    expect(find.text('سهم روزانه آرد'), findsNWidgets(2));
+    expect(find.text('سهم روزانه آرد'), findsOneWidget);
     expect(find.text('11.57 کیسه در روز کاری'), findsOneWidget);
-    expect(find.text('12.85 کیسه در روز کاری'), findsOneWidget);
     expect(find.textContaining('10 روز کاری'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('period-tab-whole')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('total-period-view')), findsOneWidget);
+    expect(find.text('سهم روزانه آرد'), findsOneWidget);
+    expect(find.text('12.85 کیسه در روز کاری'), findsOneWidget);
     expect(find.textContaining('27 روز کاری'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -95,10 +100,16 @@ void main() {
   testWidgets('سرور قدیمی سهم روزانه را پنهان یا صفر فرض نمی‌کند',
       (tester) async {
     await show(tester, oldServer: true);
-    expect(find.text('سهم روزانه آرد'), findsNWidgets(2));
+    expect(find.text('سهم روزانه آرد'), findsOneWidget);
     expect(find.textContaining('اطلاعات سهم روزانه از سرور دریافت نشد'),
-        findsNWidgets(2));
+        findsOneWidget);
     expect(find.text('0 کیسه در روز کاری'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('period-tab-whole')));
+    await tester.pumpAndSettle();
+    expect(find.text('سهم روزانه آرد'), findsOneWidget);
+    expect(find.textContaining('اطلاعات سهم روزانه از سرور دریافت نشد'),
+        findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

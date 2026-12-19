@@ -12,6 +12,7 @@ import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
 import '../../widgets/daily_flour_quota.dart';
 import '../../widgets/daily_flour_period_card.dart';
+import '../../widgets/total_period_view.dart';
 import '../admin/admin_record_sheet.dart';
 import '../admin/inventory_entries_sheet.dart';
 import '../shared/purchase_sheet.dart';
@@ -919,9 +920,11 @@ class _QuotaSection extends StatefulWidget {
 
 class _QuotaSectionState extends State<_QuotaSection> {
   Map<String, dynamic>? _daily;
+  List<Map<String, dynamic>> _periods = const [];
   Map<String, dynamic>? _period;
   Map<String, dynamic>? _whole;
-  String? _label;
+  int _selectedIndex = 0;
+  bool _hasSelection = false;
   bool _done = false;
 
   @override
@@ -943,23 +946,27 @@ class _QuotaSectionState extends State<_QuotaSection> {
   Future<void> _load() async {
     try {
       final allocation = await widget.api.currentFlourAllocation();
-      final periods = rowList(allocation?['periods']);
-      final current = periods
+      final periods = rowList(allocation?['periods'])
           .cast<Map<String, dynamic>>()
-          .where((p) => p['is_current'] == true)
-          .firstOrNull;
-
+          .toList();
+      final currentIdx = periods.indexWhere((p) => p['is_current'] == true);
+      final current = currentIdx >= 0 ? periods[currentIdx] : null;
       final whole = allocation?['whole_period'];
 
       if (!mounted) return;
       setState(() {
         final daily = allocation?['daily_period'];
         _daily = daily is Map<String, dynamic> ? daily : null;
+        _periods = periods;
         _period = current;
-        // Already in the same payload — the seller has been fetching it
-        // all along and nothing on their screen read it.
         _whole = whole is Map<String, dynamic> ? whole : null;
-        _label = current?['label'] as String?;
+        if (!_hasSelection) {
+          _selectedIndex = currentIdx >= 0 ? currentIdx : 0;
+          _hasSelection = true;
+        } else if (_selectedIndex != PeriodTabsBar.wholePeriodIndex &&
+            _selectedIndex >= _periods.length) {
+          _selectedIndex = currentIdx >= 0 ? currentIdx : 0;
+        }
         _done = true;
       });
     } on ApiException {
@@ -974,6 +981,17 @@ class _QuotaSectionState extends State<_QuotaSection> {
     if (!_done || _period == null) return const SizedBox.shrink();
 
     final scheme = Theme.of(context).colorScheme;
+    final showWhole =
+        _selectedIndex == PeriodTabsBar.wholePeriodIndex && _whole != null;
+    final activePeriod = (!showWhole &&
+            _selectedIndex >= 0 &&
+            _selectedIndex < _periods.length)
+        ? _periods[_selectedIndex]
+        : _period!;
+    final hasTabs = _periods.length + (_whole != null ? 1 : 0) > 1;
+    final trailingLabel = hasTabs
+        ? null
+        : (activePeriod['label'] as String?);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -983,66 +1001,30 @@ class _QuotaSectionState extends State<_QuotaSection> {
         _Heading(
           title: 'سهمیه دوره',
           icon: Icons.confirmation_number_outlined,
-          trailing: _label == null
+          trailing: trailingLabel == null
               ? null
               : Text(
-                  _label!,
+                  trailingLabel,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
                 ),
         ),
-        _QuotaCard(period: _period!),
-
-        // The three periods added up — the shop's own month, 5th to 4th.
-        //
-        // The card above answers «چقدر از این هفته مانده». This answers
-        // «ماه چطور رفت», which the owner has had on their screen for a
-        // while and the seller had to add up off three numbers nobody
-        // showed them.
-        //
-        // Summed by the server off those same periods, so it can never
-        // disagree with the card above it.
-        if (_whole != null) ...[
-          _WholePeriodRule(label: _whole!['label'] as String?),
-          _QuotaCard(period: _whole!),
-        ],
+        PeriodTabsBar(
+          periods: _periods,
+          hasWholePeriod: _whole != null,
+          selectedIndex: _selectedIndex,
+          onSelected: (index) => setState(() => _selectedIndex = index),
+        ),
+        if (showWhole)
+          TotalPeriodView(
+            wholePeriod: _whole!,
+            periods: _periods,
+            showDailyQuota: _whole?['daily_pace_bags'] != null,
+          )
+        else
+          _QuotaCard(period: activePeriod),
       ],
-    );
-  }
-}
-
-/// «جمع هر سه دوره» — a rule and a word.
-///
-/// Without it a second card under the first reads as a second period, or
-/// worse as a correction of the one above it.
-class _WholePeriodRule extends StatelessWidget {
-  const _WholePeriodRule({required this.label});
-
-  final String? label;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 14, bottom: 10),
-      child: Row(
-        children: [
-          Expanded(child: Divider(color: scheme.outlineVariant)),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Text(
-              label ?? 'جمع هر سه دوره',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                  ),
-            ),
-          ),
-          Expanded(child: Divider(color: scheme.outlineVariant)),
-        ],
-      ),
     );
   }
 }
