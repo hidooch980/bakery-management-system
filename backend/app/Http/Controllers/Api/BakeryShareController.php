@@ -6,12 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\BakeryShare;
 use App\Models\ShareSettlement;
 use App\Support\AppCalendar;
+use App\Support\BankFeeRecorder;
 use App\Support\Jalali;
 use App\Support\Ledger;
 use App\Support\Money;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Partner shares ("دنگ") and the profit split between them.
@@ -93,6 +95,7 @@ class BakeryShareController extends Controller
             'paid_on' => ['nullable', 'string'],
             'bank_account_id' => ['nullable', 'exists:bank_accounts,id'],
             'note' => ['nullable', 'string', 'max:500'],
+            ...BankFeeRecorder::rules(),
         ]);
 
         [$from, $to] = $this->range($request);
@@ -118,17 +121,30 @@ class BakeryShareController extends Controller
             ? Money::toToman($data['amount'])
             : $share->profitShare($from, $to);
 
-        $settlement = ShareSettlement::create([
-            'bakery_share_id' => $share->id,
-            'bank_account_id' => $data['bank_account_id'] ?? null,
-            'period_start' => $from->toDateString(),
-            'period_end' => $to->toDateString(),
-            'period_profit' => Ledger::profit($from, $to),
-            'dang' => $share->dang,
-            'amount' => $amount,
-            'paid_on' => Jalali::parseFlexible($data['paid_on'] ?? null) ?? now(),
-            'note' => $data['note'] ?? null,
-        ]);
+        $settlement = DB::transaction(function () use ($share, $data, $from, $to, $amount, $request) {
+            $settlement = ShareSettlement::create([
+                'bakery_share_id' => $share->id,
+                'bank_account_id' => $data['bank_account_id'] ?? null,
+                'period_start' => $from->toDateString(),
+                'period_end' => $to->toDateString(),
+                'period_profit' => Ledger::profit($from, $to),
+                'dang' => $share->dang,
+                'amount' => $amount,
+                'paid_on' => Jalali::parseFlexible($data['paid_on'] ?? null) ?? now(),
+                'note' => $data['note'] ?? null,
+            ]);
+
+            // کارمزد انتقال سهم شریک جداگانه ثبت می‌شود و سهم شریک را زیاد نمی‌کند.
+            BankFeeRecorder::record(
+                $data['bank_fee'] ?? null,
+                $request->user()->id,
+                $settlement->bank_account_id,
+                $settlement->paid_on,
+                trim('کارمزد بانکی — تسویه شریک '.($share->name ?? '')),
+            );
+
+            return $settlement;
+        });
 
         return $this->success([
             'settlement' => $settlement,

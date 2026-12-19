@@ -6,6 +6,7 @@ import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../utils/json.dart';
+import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
 import 'admin_home_screen.dart';
 
@@ -80,6 +81,7 @@ class _InsuranceSectionState extends State<InsuranceSection> {
   int? _accountId;
   bool _saving = false;
   final _amount = TextEditingController();
+  final _bankFee = TextEditingController();
   late final TextEditingController _spentOn;
 
   DateTime get _now => widget.now ?? DateTime.now();
@@ -97,6 +99,7 @@ class _InsuranceSectionState extends State<InsuranceSection> {
   @override
   void dispose() {
     _amount.dispose();
+    _bankFee.dispose();
     _spentOn.dispose();
     super.dispose();
   }
@@ -182,6 +185,7 @@ class _InsuranceSectionState extends State<InsuranceSection> {
           spentOn: spentOn,
           coveredMonth: monthJalali,
           bankAccountId: _accountId,
+          bankFee: BankFeeField.parse(_bankFee.text),
         );
         if (!mounted) return;
         showMessage(
@@ -192,6 +196,7 @@ class _InsuranceSectionState extends State<InsuranceSection> {
         );
       }
       _amount.clear();
+      _bankFee.clear();
       _reload();
     } on ApiException catch (e) {
       if (mounted) showMessage(context, e.message, isError: true);
@@ -321,6 +326,10 @@ class _InsuranceSectionState extends State<InsuranceSection> {
                     ],
                     onChanged: (v) => setState(() => _accountId = v),
                   ),
+                ],
+                if (_editingExpenseId == null) ...[
+                  const SizedBox(height: 12),
+                  BankFeeField(controller: _bankFee, enabled: !_saving),
                 ],
                 const SizedBox(height: 14),
                 FilledButton(

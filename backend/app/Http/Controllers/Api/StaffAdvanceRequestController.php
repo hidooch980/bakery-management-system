@@ -7,10 +7,12 @@ use App\Models\StaffAdvance;
 use App\Models\StaffAdvanceRequest;
 use App\Models\User;
 use App\Support\AppCalendar;
+use App\Support\BankFeeRecorder;
 use App\Support\Money;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Asking for pay early, which until now happened in the doorway and left
@@ -108,17 +110,31 @@ class StaffAdvanceRequestController extends Controller
         $data = $request->validate([
             'bank_account_id' => ['nullable', 'exists:bank_accounts,id'],
             'note' => ['nullable', 'string', 'max:500'],
+            ...BankFeeRecorder::rules(),
         ]);
 
         if (! $advanceRequest->is_pending) {
             return $this->error('به این درخواست قبلاً پاسخ داده شده است.', 409);
         }
 
-        $advance = $advanceRequest->approve(
-            $request->user(),
-            $data['bank_account_id'] ?? null,
-            $data['note'] ?? null,
-        );
+        $advance = DB::transaction(function () use ($advanceRequest, $request, $data) {
+            $advance = $advanceRequest->approve(
+                $request->user(),
+                $data['bank_account_id'] ?? null,
+                $data['note'] ?? null,
+            );
+
+            // کارمزد بانکی جداگانه به هزینهٔ نانوایی می‌رود و به پای نیرو نوشته نمی‌شود.
+            BankFeeRecorder::record(
+                $data['bank_fee'] ?? null,
+                $request->user()->id,
+                $advance->bank_account_id,
+                $advance->paid_on,
+                trim('کارمزد بانکی — مساعده '.($advanceRequest->user?->name ?? '')),
+            );
+
+            return $advance;
+        });
 
         return $this->success([
             'request' => $this->payload($advanceRequest->fresh(['user:id,name', 'decidedBy:id,name'])),

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\BankAccount;
 use App\Models\BankTransaction;
+use App\Support\BankFeeRecorder;
 use App\Support\Jalali;
 use App\Support\Money;
 use App\Traits\ApiResponse;
@@ -104,6 +105,7 @@ class BankAccountController extends Controller
             'amount' => ['required', 'numeric', 'min:0.01'],
             'occurred_on' => ['nullable', 'string'],
             'note' => ['nullable', 'string', 'max:500'],
+            ...BankFeeRecorder::rules(),
         ]);
 
         $transaction = $account->record(
@@ -132,6 +134,7 @@ class BankAccountController extends Controller
             'amount' => ['required', 'numeric', 'min:0.01'],
             'occurred_on' => ['nullable', 'string'],
             'note' => ['nullable', 'string', 'max:500'],
+            ...BankFeeRecorder::rules(),
         ]);
 
         $from = BankAccount::find($data['from_account_id']);
@@ -148,6 +151,15 @@ class BankAccountController extends Controller
                 $note ?? "انتقال به {$to->title}", $on);
             $to->record('in', $amount, 'transfer', $request->user()->id, null,
                 $note ?? "انتقال از {$from->title}", $on);
+
+            // کارمزد انتقال بین حساب‌ها از حساب مبدأ کسر می‌شود.
+            BankFeeRecorder::record(
+                $data['bank_fee'] ?? null,
+                $request->user()->id,
+                $from->id,
+                $on,
+                "کارمزد بانکی — انتقال به {$to->title}",
+            );
         });
 
         return $this->success([

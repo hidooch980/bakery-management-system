@@ -4,12 +4,14 @@ import '../../models/bakery.dart';
 import 'admin_record_sheet.dart';
 import 'complete_delivery_sheet.dart';
 import 'diesel_tank_screen.dart';
+import 'payroll_section.dart';
 import '../../services/api_client.dart';
 import '../../models/owner_home.dart';
 import '../../models/pos_device_report.dart';
 import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
+import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
 import '../../widgets/role_home_scaffold.dart';
 import 'reports/report_doc_screen.dart';
@@ -62,6 +64,8 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
               onTask: (t) => _open(context, t),
               onConfirm: (s) => _confirm(context, s),
               onReject: (s) => _reject(context, s),
+              onRequestApprove: (r) => _approveRequest(context, r, snapshot.data!.currency),
+              onRequestReject: (r) => _rejectRequest(context, r),
               onPosAlert: () => _openCardSystem(context),
               onQuickRecord: (k) => _openQuickRecord(context, k));
         },
@@ -126,6 +130,106 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
     if (mounted) _reload();
   }
 
+  /// اقدام اصلی هر درخواست کارکنان از کارت «درخواست‌های کارکنان» در خانه.
+  Future<void> _approveRequest(
+      BuildContext context, OwnerStaffRequest req, Currency currency) async {
+    if (req.type == 'settlement') {
+      await _confirm(context, req.toSettlement());
+      return;
+    }
+    if (req.type == 'salary_payment') {
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('حقوق و پرداخت کارکنان')),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [PayrollSection(api: widget.api)],
+          ),
+        ),
+      ));
+      if (mounted) _reload();
+      return;
+    }
+    if (req.type == 'advance') {
+      final result = await showDialog<({bool confirmed, double? bankFee})>(
+        context: context,
+        builder: (_) => _AdvanceApproveDialog(request: req, currency: currency),
+      );
+      if (result == null || !result.confirmed || !context.mounted) return;
+      try {
+        await widget.api.approveAdvanceRequest(req.id, bankFee: result.bankFee);
+        if (!context.mounted) return;
+        showMessage(context, 'مساعده تأیید و ثبت شد.');
+      } on ApiException catch (e) {
+        if (context.mounted) showMessage(context, e.message, isError: true);
+      }
+      if (mounted) _reload();
+      return;
+    }
+    if (req.type == 'penalty') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(req.typeLabel == 'اخطار' ? 'تأیید اخطار' : 'تأیید جریمه'),
+          content: Text(
+            '${req.title}'
+            '${req.amountLabel.isNotEmpty ? ' — ${req.amountLabel}' : ''}\n'
+            '${req.subtitle}\n\n'
+            'با تأیید، در پروندهٔ کارمند ثبت می‌شود.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('انصراف'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('تأیید'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !context.mounted) return;
+      try {
+        await widget.api.approvePenaltyRequest(req.id);
+        if (!context.mounted) return;
+        showMessage(context, 'درخواست تأیید شد.');
+      } on ApiException catch (e) {
+        if (context.mounted) showMessage(context, e.message, isError: true);
+      }
+      if (mounted) _reload();
+    }
+  }
+
+  /// رد درخواست کارکنان با دلیل کوتاه؛ کارمند یا فروشنده دلیل را می‌بیند.
+  Future<void> _rejectRequest(
+      BuildContext context, OwnerStaffRequest req) async {
+    if (req.type == 'settlement') {
+      await _reject(context, req.toSettlement());
+      return;
+    }
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => _RequestRejectDialog(title: 'رد ${req.typeLabel} ${req.title}'),
+    );
+    if (reason == null || !context.mounted) return;
+    try {
+      switch (req.type) {
+        case 'advance':
+          await widget.api.rejectAdvanceRequest(req.id, note: reason);
+        case 'salary_payment':
+          await widget.api.rejectSalaryRequest(req.id, note: reason);
+        case 'penalty':
+          await widget.api.rejectPenaltyRequest(req.id, note: reason);
+      }
+      if (!context.mounted) return;
+      showMessage(context, 'درخواست رد شد.');
+    } on ApiException catch (e) {
+      if (context.mounted) showMessage(context, e.message, isError: true);
+    }
+    if (mounted) _reload();
+  }
+
   /// هر دکمه صفحهٔ موجودِ همان کار را باز می‌کند؛ گزارش تازه‌ای ساخته نمی‌شود.
   Future<void> _open(BuildContext context, OwnerTask task) async {
     // برآورد منفی باک: فرم ثبت سطح واقعی.
@@ -163,6 +267,8 @@ class OwnerHomeView extends StatelessWidget {
       required this.onTask,
       this.onConfirm,
       this.onReject,
+      this.onRequestApprove,
+      this.onRequestReject,
       this.onPosAlert,
       this.onQuickRecord});
 
@@ -170,6 +276,8 @@ class OwnerHomeView extends StatelessWidget {
   final void Function(OwnerTask task) onTask;
   final void Function(OwnerSettlement s)? onConfirm;
   final void Function(OwnerSettlement s)? onReject;
+  final void Function(OwnerStaffRequest r)? onRequestApprove;
+  final void Function(OwnerStaffRequest r)? onRequestReject;
   final VoidCallback? onPosAlert;
   final void Function(AdminRecordKind kind)? onQuickRecord;
 
@@ -207,6 +315,26 @@ class OwnerHomeView extends StatelessWidget {
           attendance: home.attendance,
           queue: home.queue,
         ),
+        if (_effectiveRequests(home).isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _StaffRequestsCard(
+            requests: _effectiveRequests(home),
+            onApprove: (r) {
+              if (onRequestApprove != null) {
+                onRequestApprove!(r);
+              } else if (r.type == 'settlement') {
+                onConfirm?.call(r.toSettlement());
+              }
+            },
+            onReject: (r) {
+              if (onRequestReject != null) {
+                onRequestReject!(r);
+              } else if (r.type == 'settlement') {
+                onReject?.call(r.toSettlement());
+              }
+            },
+          ),
+        ],
         const SizedBox(height: 22),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -215,20 +343,11 @@ class OwnerHomeView extends StatelessWidget {
                   ?.copyWith(fontWeight: FontWeight.w800)),
         ),
         const SizedBox(height: 10),
-        if (home.settlement != null) ...[
-          _SettlementCard(
-              settlement: home.settlement!,
-              onConfirm: () => onConfirm?.call(home.settlement!),
-              onReject: () => onReject?.call(home.settlement!)),
-          const SizedBox(height: 10),
-        ],
         if (home.posDeviceAlert != null) ...[
           _PosAlertLine(alert: home.posDeviceAlert!, onTap: onPosAlert),
           const SizedBox(height: 10),
         ],
-        if (home.tasks.isEmpty &&
-            home.settlement == null &&
-            home.posDeviceAlert == null)
+        if (home.tasks.isEmpty && home.posDeviceAlert == null)
           Card(
               child: Padding(
             padding: const EdgeInsets.all(18),
@@ -572,102 +691,6 @@ class _TaskRow extends StatelessWidget {
 
 const _settleGreen = Color(0xFF1E7F43);
 
-/// کارت درخواست تسویه، بالای خانه. مبلغ فقط همین‌جا می‌آید.
-class _SettlementCard extends StatelessWidget {
-  const _SettlementCard(
-      {required this.settlement,
-      required this.onConfirm,
-      required this.onReject});
-
-  final OwnerSettlement settlement;
-  final VoidCallback onConfirm;
-  final VoidCallback onReject;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
-    final dark = theme.brightness == Brightness.dark;
-    final s = settlement;
-    return Container(
-      key: const ValueKey('settlement-card'),
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-      decoration: BoxDecoration(
-        color: dark ? const Color(0x22F5C518) : const Color(0xFFFFFBEA),
-        borderRadius: BorderRadius.circular(Corner.card),
-        border: Border.all(color: const Color(0xFFF2D27A)),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Container(
-              width: 8,
-              height: 8,
-              decoration: const BoxDecoration(
-                  color: AppColors.warning, shape: BoxShape.circle)),
-          const SizedBox(width: 6),
-          Expanded(
-              child: Text(
-                  s.others > 0
-                      ? 'درخواست تسویهٔ فروشنده (${persianDigits('${s.others}')} درخواست دیگر)'
-                      : 'درخواست تسویهٔ فروشنده',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppColors.attention,
-                      fontWeight: FontWeight.w800))),
-          Text(s.timeLabel,
-              style: theme.textTheme.bodySmall?.copyWith(color: muted)),
-        ]),
-        const SizedBox(height: 10),
-        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(s.seller,
-                  style: theme.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w800)),
-              const SizedBox(height: 2),
-              Text(s.kindLabel,
-                  style: theme.textTheme.bodySmall?.copyWith(color: muted)),
-            ]),
-          ),
-          Text(s.value,
-              style: theme.textTheme.titleLarge
-                  ?.copyWith(fontWeight: FontWeight.w900)),
-          const SizedBox(width: 6),
-          Text(s.unit,
-              style: theme.textTheme.bodySmall?.copyWith(color: muted)),
-        ]),
-        const SizedBox(height: 12),
-        Row(children: [
-          Expanded(
-            flex: 3,
-            child: FilledButton(
-              key: const ValueKey('settlement-confirm'),
-              style: FilledButton.styleFrom(
-                  backgroundColor: _settleGreen,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size.fromHeight(46)),
-              onPressed: onConfirm,
-              child: const Text('تأیید تسویه'),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: OutlinedButton(
-              key: const ValueKey('settlement-reject'),
-              style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.danger,
-                  side: const BorderSide(color: Color(0xFFF1C4BF)),
-                  minimumSize: const Size.fromHeight(46)),
-              onPressed: onReject,
-              child: const Text('رد'),
-            ),
-          ),
-        ]),
-      ]),
-    );
-  }
-}
-
 /// «تأیید تسویهٔ …»: مبلغ دریافتی، نقد و کارتخوان، بدهی بعد از تأیید.
 class SettlementConfirmSheet extends StatelessWidget {
   const SettlementConfirmSheet({super.key, required this.settlement});
@@ -883,6 +906,397 @@ class _QuickRecordSection extends StatelessWidget {
               if (i != kinds.length - 1) const SizedBox(width: 6),
             ],
           ],
+        ),
+      ],
+    );
+  }
+}
+
+
+/// اگر پاسخ قدیمی فقط settlement داشت و staff_requests خالی بود، همان تسویه را
+/// داخل کارت یکپارچه می‌آورد تا هیچ‌وقت دو کارت جداگانه نشان داده نشود.
+OwnerStaffRequests _effectiveRequests(OwnerHome home) {
+  if (home.staffRequests.isNotEmpty) return home.staffRequests;
+  final s = home.settlement;
+  if (s == null) return const OwnerStaffRequests();
+  final amountLabel = persianDigits('${s.value} ${s.unit}'.trim())
+      .replaceAll(',', '٬')
+      .replaceAll('،', '٬');
+  final subtitle = [
+    s.kindLabel,
+    if (s.balanceAfter.isNotEmpty)
+      'مانده بعد: ${persianDigits(s.balanceAfter).replaceAll(',', '٬').replaceAll('،', '٬')}',
+    if (s.timeLabel.isNotEmpty) persianDigits(s.timeLabel),
+  ].join(' · ');
+  return OwnerStaffRequests(
+    total: 1 + s.others,
+    items: [
+      OwnerStaffRequest(
+        type: 'settlement',
+        typeLabel: 'تسویه',
+        id: s.id,
+        title: s.seller,
+        amountLabel: amountLabel,
+        subtitle: subtitle,
+        note: s.note,
+        timeLabel: s.timeLabel,
+        primaryActionLabel: 'تأیید',
+        meta: {
+          'kind_label': s.kindLabel,
+          'value': s.value,
+          'unit': s.unit,
+          'paid_cash': s.paidCash,
+          'paid_card': s.paidCard,
+          'balance_after': s.balanceAfter,
+          'confirm_text': s.confirmText,
+        },
+      ),
+    ],
+  );
+}
+
+/// کارت یکپارچهٔ «درخواست‌های کارکنان» در صفحهٔ خانه مدیر.
+///
+/// چهار نوع درخواست (مساعده، تسویه، دستمزد و جریمه) را یکجا و با دکمه‌های
+/// واقعی تأیید و رد نشان می‌دهد؛ حداکثر ۴ ردیف اول باز است و بقیه با
+/// «مشاهده همه» نمایش داده می‌شوند.
+class _StaffRequestsCard extends StatefulWidget {
+  const _StaffRequestsCard({
+    required this.requests,
+    required this.onApprove,
+    required this.onReject,
+  });
+
+  final OwnerStaffRequests requests;
+  final void Function(OwnerStaffRequest request) onApprove;
+  final void Function(OwnerStaffRequest request) onReject;
+
+  @override
+  State<_StaffRequestsCard> createState() => _StaffRequestsCardState();
+}
+
+class _StaffRequestsCardState extends State<_StaffRequestsCard> {
+  static const _initialLimit = 4;
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final items = widget.requests.items;
+    final hasMore = items.length > _initialLimit;
+    final visible = _expanded ? items : items.take(_initialLimit).toList();
+
+    return Card(
+      key: const ValueKey('staff-requests-card'),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(Corner.card),
+        side: BorderSide(
+          color: AppColors.warning.withValues(alpha: isDark ? 0.5 : 0.45),
+          width: 1.2,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'درخواست‌های کارکنان',
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                Container(
+                  key: const ValueKey('staff-requests-badge'),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.warning,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    persianDigits('${widget.requests.total} در انتظار'),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: Colors.black87,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            for (var i = 0; i < visible.length; i++) ...[
+              if (i > 0) const SizedBox(height: 10),
+              _StaffRequestRow(
+                request: visible[i],
+                onApprove: () => widget.onApprove(visible[i]),
+                onReject: () => widget.onReject(visible[i]),
+              ),
+            ],
+            if (hasMore) ...[
+              const SizedBox(height: 8),
+              Center(
+                child: TextButton(
+                  key: const ValueKey('staff-requests-toggle'),
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  child: Text(
+                    _expanded
+                        ? 'نمایش کمتر'
+                        : persianDigits(
+                            'مشاهده همه (${widget.requests.total} مورد) ›'),
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: AppColors.warning,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StaffRequestRow extends StatelessWidget {
+  const _StaffRequestRow({
+    required this.request,
+    required this.onApprove,
+    required this.onReject,
+  });
+
+  final OwnerStaffRequest request;
+  final VoidCallback onApprove;
+  final VoidCallback onReject;
+
+  Color _pillColor(Brightness b) => switch (request.type) {
+        'advance' => AppColors.warning,
+        'settlement' =>
+          b == Brightness.dark ? AppColors.successDark : AppColors.success,
+        'salary_payment' => const Color(0xFF4F8FF7),
+        'penalty' =>
+          b == Brightness.dark ? AppColors.dangerDark : AppColors.danger,
+        _ => AppColors.warning,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final pill = _pillColor(theme.brightness);
+    final isSalary = request.type == 'salary_payment';
+    final primaryBg = isSalary
+        ? AppColors.warning
+        : (isDark ? AppColors.successDark : AppColors.success);
+    final primaryFg = isSalary ? Colors.black87 : Colors.white;
+    final rejectColor = isDark ? AppColors.dangerDark : AppColors.danger;
+
+    return Container(
+      key: ValueKey('staff-request-${request.type}-${request.id}'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest
+            .withValues(alpha: isDark ? 0.35 : 0.45),
+        borderRadius: BorderRadius.circular(Corner.control),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: pill.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  request.typeLabel,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: pill,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  request.title,
+                  style: theme.textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (request.amountLabel.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Text(
+                  request.amountLabel,
+                  style: theme.textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ],
+            ],
+          ),
+          if (request.subtitle.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              request.subtitle,
+              style: theme.textTheme.bodySmall?.copyWith(color: muted),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  key: ValueKey(
+                      'staff-request-approve-${request.type}-${request.id}'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: primaryBg,
+                    foregroundColor: primaryFg,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                  onPressed: onApprove,
+                  child: Text(request.primaryActionLabel),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton(
+                  key: ValueKey(
+                      'staff-request-reject-${request.type}-${request.id}'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: rejectColor,
+                    side: BorderSide(color: rejectColor.withValues(alpha: 0.6)),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                  onPressed: onReject,
+                  child: const Text('رد'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// گفت‌وگوی جمع‌وجور تأیید مساعده با کادر اختیاری «کارمزد بانکی».
+class _AdvanceApproveDialog extends StatefulWidget {
+  const _AdvanceApproveDialog({
+    required this.request,
+    required this.currency,
+  });
+
+  final OwnerStaffRequest request;
+  final Currency currency;
+
+  @override
+  State<_AdvanceApproveDialog> createState() => _AdvanceApproveDialogState();
+}
+
+class _AdvanceApproveDialogState extends State<_AdvanceApproveDialog> {
+  final _form = GlobalKey<FormState>();
+  final _fee = TextEditingController();
+
+  @override
+  void dispose() {
+    _fee.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('تأیید مساعده'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${widget.request.title} — ${widget.request.amountLabel}\n'
+                'فقط اصل مبلغ به پای نیرو ثبت می‌شود و از حقوق بعدی کسر خواهد شد.',
+              ),
+              const SizedBox(height: 14),
+              BankFeeField(controller: _fee, currency: widget.currency),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('انصراف'),
+        ),
+        FilledButton(
+          key: const ValueKey('advance-approve-submit'),
+          onPressed: () {
+            if (!_form.currentState!.validate()) return;
+            Navigator.pop(context, (
+              confirmed: true,
+              bankFee: BankFeeField.parse(_fee.text),
+            ));
+          },
+          child: const Text('تأیید و پرداخت'),
+        ),
+      ],
+    );
+  }
+}
+
+/// گفت‌وگوی کوتاه وارد کردن دلیل رد درخواست.
+class _RequestRejectDialog extends StatefulWidget {
+  const _RequestRejectDialog({required this.title});
+  final String title;
+
+  @override
+  State<_RequestRejectDialog> createState() => _RequestRejectDialogState();
+}
+
+class _RequestRejectDialogState extends State<_RequestRejectDialog> {
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _note,
+        autofocus: true,
+        maxLength: 500,
+        decoration: const InputDecoration(
+          labelText: 'دلیل رد',
+          hintText: 'یک جمله کوتاه برای کارمند',
+        ),
+        onChanged: (_) => setState(() {}),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('انصراف'),
+        ),
+        FilledButton(
+          onPressed: _note.text.trim().isEmpty
+              ? null
+              : () => Navigator.pop(context, _note.text.trim()),
+          child: const Text('ثبت رد'),
         ),
       ],
     );

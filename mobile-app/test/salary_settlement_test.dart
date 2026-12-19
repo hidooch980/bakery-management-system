@@ -62,7 +62,8 @@ class _Api extends BakeryApi {
       String? attemptKey,
       bool recoverAdvances = true,
       bool recoverBread = true,
-      bool recoverSellerDebt = false}) async {
+      bool recoverSellerDebt = false,
+      double? bankFee}) async {
     writes++;
     return const Payslip(
         id: 9,

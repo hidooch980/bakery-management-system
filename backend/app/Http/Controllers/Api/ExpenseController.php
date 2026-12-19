@@ -6,6 +6,7 @@ use App\Exceptions\DuplicateRecord;
 use App\Http\Controllers\Controller;
 use App\Models\BankAccount;
 use App\Models\Expense;
+use App\Support\BankFeeRecorder;
 use App\Support\Jalali;
 use App\Support\Money;
 use App\Traits\ApiResponse;
@@ -52,6 +53,7 @@ class ExpenseController extends Controller
             // first attempt is refused with the twin named, and this is
             // how the second says it was read.
             'force' => ['nullable', 'boolean'],
+            ...BankFeeRecorder::rules(),
         ]);
 
         try {
@@ -104,6 +106,17 @@ class ExpenseController extends Controller
 
             if (! ($data['force'] ?? false) && $twin = $expense->twin()) {
                 throw new DuplicateRecord($twin);
+            }
+
+            // اگر خودِ ردیف کارمزد بانکی نباشد، کارمزد انتقال جداگانه روی همان حساب ثبت می‌شود.
+            if ($expense->category !== Expense::BANK_FEE) {
+                BankFeeRecorder::record(
+                    $data['bank_fee'] ?? null,
+                    $request->user()->id,
+                    $expense->bank_account_id,
+                    $expense->spent_on,
+                    'کارمزد بانکی — '.$expense->title,
+                );
             }
 
             return $expense;

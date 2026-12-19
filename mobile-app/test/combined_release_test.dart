@@ -287,7 +287,8 @@ class _Api extends BakeryApi {
       String? attemptKey,
       bool recoverAdvances = true,
       bool recoverBread = true,
-      bool recoverSellerDebt = false}) async {
+      bool recoverSellerDebt = false,
+      double? bankFee}) async {
     sentSellerDebt = recoverSellerDebt;
     return const Payslip(
         id: 9,
@@ -426,16 +427,16 @@ void main() {
       await _show(tester, Scaffold(body: OwnerHomeTab(api: api)),
           height: 1500);
 
-      expect(find.byKey(const ValueKey('settlement-card')), findsOneWidget);
+      expect(find.byKey(const ValueKey('staff-requests-card')), findsOneWidget);
       expect(find.text('فروشندهٔ نمونه'), findsOneWidget);
-      // مبلغ فقط روی کارت است.
-      expect(find.text('۳٬۷۰۰٬۰۰۰'), findsOneWidget);
+      // مبلغ فقط روی کارت یکپارچهٔ درخواست‌های کارکنان است.
+      expect(find.text('۳٬۷۰۰٬۰۰۰ ریال'), findsOneWidget);
       expect(find.text('کسری روزانه: حدود ۲۴ نان مرداد ← ۵۰ نان آذر'),
           findsOneWidget);
       expect(find.byKey(const ValueKey('task-diesel_tank')), findsOneWidget);
       await _snap(tester, 'owner-home-app');
 
-      await tester.tap(find.byKey(const ValueKey('settlement-confirm')));
+      await tester.tap(find.byKey(const ValueKey('staff-request-approve-settlement-7')));
       await tester.pumpAndSettle();
       expect(find.text('تأیید تسویهٔ فروشندهٔ نمونه'), findsOneWidget);
       expect(find.text('بدهی فروشنده بعد از تأیید'), findsOneWidget);
@@ -451,7 +452,7 @@ void main() {
       final api = _Api();
       await _show(tester, Scaffold(body: OwnerHomeTab(api: api)),
           height: 1500);
-      await tester.tap(find.byKey(const ValueKey('settlement-reject')));
+      await tester.tap(find.byKey(const ValueKey('staff-request-reject-settlement-7')));
       await tester.pumpAndSettle();
 
       final send = find.byKey(const ValueKey('settlement-reject-send'));

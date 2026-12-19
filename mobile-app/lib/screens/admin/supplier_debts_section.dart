@@ -5,6 +5,7 @@ import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
 import '../../utils/one_write.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
 import 'admin_home_screen.dart';
 
@@ -45,8 +46,9 @@ class _SupplierDebtsSectionState extends State<SupplierDebtsSection> {
 
   Future<void> _pay(SupplierBalance supplier) async {
     final controller = TextEditingController();
+    final feeController = TextEditingController();
 
-    final amount = await showDialog<double>(
+    final result = await showDialog<({double amount, double? bankFee})>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text('پرداخت به ${supplier.name}'),
@@ -62,6 +64,8 @@ class _SupplierDebtsSectionState extends State<SupplierDebtsSection> {
               autofocus: true,
               decoration: const InputDecoration(labelText: 'مبلغ پرداختی'),
             ),
+            const SizedBox(height: 12),
+            BankFeeField(controller: feeController),
           ],
         ),
         actions: [
@@ -75,7 +79,10 @@ class _SupplierDebtsSectionState extends State<SupplierDebtsSection> {
 
               if (value == null || value <= 0) return;
 
-              Navigator.pop(dialogContext, value);
+              Navigator.pop(dialogContext, (
+                amount: value,
+                bankFee: BankFeeField.parse(feeController.text),
+              ));
             },
             child: const Text('ثبت پرداخت'),
           ),
@@ -84,8 +91,10 @@ class _SupplierDebtsSectionState extends State<SupplierDebtsSection> {
     );
 
     controller.dispose();
+    feeController.dispose();
 
-    if (amount == null) return;
+    if (result == null) return;
+    final amount = result.amount;
 
     try {
       // قصد، مبلغ را هم در خود دارد: پرداخت شکست‌خوردهٔ ۱ میلیون و
@@ -96,6 +105,7 @@ class _SupplierDebtsSectionState extends State<SupplierDebtsSection> {
         supplierId: supplier.id,
         amount: amount,
         attemptKey: _writes.nameFor(intent),
+        bankFee: result.bankFee,
       );
 
       _writes.done(intent);

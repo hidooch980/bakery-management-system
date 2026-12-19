@@ -5,6 +5,7 @@ import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/json.dart';
+import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
 import 'admin_home_screen.dart';
 
@@ -83,6 +84,7 @@ class _ShareSplitSectionState extends State<ShareSplitSection> {
         amount: result.amount,
         bankAccountId: result.accountId,
         note: result.note,
+        bankFee: result.bankFee,
       );
 
       if (!mounted) return;
@@ -242,7 +244,7 @@ class _HolderRow extends StatelessWidget {
   }
 }
 
-typedef _Payment = ({double? amount, int? accountId, String? note});
+typedef _Payment = ({double? amount, int? accountId, String? note, double? bankFee});
 
 class _PaySheet extends StatefulWidget {
   const _PaySheet({
@@ -261,12 +263,14 @@ class _PaySheet extends StatefulWidget {
 
 class _PaySheetState extends State<_PaySheet> {
   final _amount = TextEditingController();
+  final _bankFee = TextEditingController();
   final _note = TextEditingController();
   int? _accountId;
 
   @override
   void dispose() {
     _amount.dispose();
+    _bankFee.dispose();
     _note.dispose();
     super.dispose();
   }
@@ -323,6 +327,8 @@ class _PaySheetState extends State<_PaySheet> {
             ),
           ],
           const SizedBox(height: 12),
+          BankFeeField(controller: _bankFee),
+          const SizedBox(height: 12),
           TextField(
             controller: _note,
             maxLength: 500,
@@ -350,6 +356,7 @@ class _PaySheetState extends State<_PaySheet> {
                 amount: amount,
                 accountId: _accountId,
                 note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+                bankFee: BankFeeField.parse(_bankFee.text),
               ));
             },
             child: const Text('ثبت پرداخت'),

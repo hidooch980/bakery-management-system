@@ -7,12 +7,14 @@ use App\Models\BankAccount;
 use App\Models\StaffAdvance;
 use App\Models\User;
 use App\Support\AppCalendar;
+use App\Support\BankFeeRecorder;
 use App\Support\Jalali;
 use App\Support\Money;
 use App\Support\SameBakery;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -108,6 +110,7 @@ class StaffAdvanceController extends Controller
             'paid_on' => ['nullable', 'string', 'max:20'],
             'bank_account_id' => ['nullable', 'exists:bank_accounts,id'],
             'note' => ['nullable', 'string', 'max:500'],
+            ...BankFeeRecorder::rules(),
         ]);
 
         SameBakery::or404(User::findOrFail($data['user_id']));
@@ -125,16 +128,27 @@ class StaffAdvanceController extends Controller
             ]);
         }
 
-        $advance = StaffAdvance::create([
-            'user_id' => $data['user_id'],
-            'recorded_by' => $request->user()->id,
-            // Typed in the shop's display unit, stored in Toman, like every
-            // other amount that comes in through the API.
-            'amount' => Money::toToman($data['amount']),
-            'paid_on' => $paidOn,
-            'bank_account_id' => $data['bank_account_id'] ?? null,
-            'note' => $data['note'] ?? null,
-        ]);
+        $advance = DB::transaction(function () use ($data, $request, $paidOn) {
+            $advance = StaffAdvance::create([
+                'user_id' => $data['user_id'],
+                'recorded_by' => $request->user()->id,
+                'amount' => Money::toToman($data['amount']),
+                'paid_on' => $paidOn,
+                'bank_account_id' => $data['bank_account_id'] ?? null,
+                'note' => $data['note'] ?? null,
+            ]);
+
+            // کارمزد بانکی جداگانه از همان حساب کسر می‌شود و به حساب نیرو اضافه نمی‌شود.
+            BankFeeRecorder::record(
+                $data['bank_fee'] ?? null,
+                $request->user()->id,
+                $advance->bank_account_id,
+                $advance->paid_on,
+                trim('کارمزد بانکی — مساعده '.($advance->user?->name ?? '')),
+            );
+
+            return $advance;
+        });
 
         return $this->success(
             $this->payload($advance->fresh(['user:id,name', 'recordedBy:id,name'])),

@@ -8,11 +8,13 @@ use App\Models\Purchase;
 use App\Models\Supplier;
 use App\Models\SupplierPayment;
 use App\Support\AppCalendar;
+use App\Support\BankFeeRecorder;
 use App\Support\Jalali;
 use App\Support\Money;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Money paid to a mill after the delivery.
@@ -49,6 +51,7 @@ class SupplierPaymentController extends Controller
             'bank_account_id' => ['nullable', 'exists:bank_accounts,id'],
             'paid_in_cash' => ['nullable', 'boolean'],
             'note' => ['nullable', 'string', 'max:500'],
+            ...BankFeeRecorder::rules(),
         ]);
 
         // An invoice named has to belong to the supplier being paid, or
@@ -63,16 +66,28 @@ class SupplierPaymentController extends Controller
             }
         }
 
-        $payment = SupplierPayment::create([
-            'supplier_id' => $data['supplier_id'],
-            'purchase_id' => $data['purchase_id'] ?? null,
-            'user_id' => $request->user()->id,
-            // Typed in the shop's display unit, stored in Toman.
-            'amount' => Money::toToman($data['amount']),
-            'paid_on' => Jalali::parseFlexible($data['paid_on'] ?? null) ?? now(),
-            'bank_account_id' => $this->accountFor($data),
-            'note' => $data['note'] ?? null,
-        ]);
+        $payment = DB::transaction(function () use ($data, $request) {
+            $payment = SupplierPayment::create([
+                'supplier_id' => $data['supplier_id'],
+                'purchase_id' => $data['purchase_id'] ?? null,
+                'user_id' => $request->user()->id,
+                'amount' => Money::toToman($data['amount']),
+                'paid_on' => Jalali::parseFlexible($data['paid_on'] ?? null) ?? now(),
+                'bank_account_id' => $this->accountFor($data),
+                'note' => $data['note'] ?? null,
+            ]);
+
+            // کارمزد انتقال جداگانه ثبت می‌شود تا فقط اصل مبلغ از بدهی تأمین‌کننده کم شود.
+            BankFeeRecorder::record(
+                $data['bank_fee'] ?? null,
+                $request->user()->id,
+                $payment->bank_account_id,
+                $payment->paid_on,
+                trim('کارمزد بانکی — پرداخت به '.($payment->supplier?->name ?? '')),
+            );
+
+            return $payment;
+        });
 
         return $this->success(
             $this->payload($payment->fresh(['supplier', 'bankAccount'])),

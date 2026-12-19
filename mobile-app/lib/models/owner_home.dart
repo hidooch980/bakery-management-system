@@ -13,6 +13,7 @@ class OwnerHome {
     required this.emptyTasks,
     required this.currency,
     this.settlement,
+    this.staffRequests = const OwnerStaffRequests(),
     this.posDeviceAlert,
     this.attendance,
     this.queue,
@@ -27,8 +28,11 @@ class OwnerHome {
   final String emptyTasks;
   final Currency currency;
 
-  /// درخواست تسویهٔ منتظر فروشنده، بالای خانه؛ وقتی نیست، null.
+  /// درخواست تسویهٔ منتظر فروشنده (برای سازگاری نسخه‌های پیشین).
   final OwnerSettlement? settlement;
+
+  /// همهٔ درخواست‌های در انتظار کارکنان (مساعده، تسویه، دستمزد، جریمه).
+  final OwnerStaffRequests staffRequests;
 
   /// هشدار گزارش دستگاه کارتخوان؛ null وقتی آمده و با ثبت ما می‌خواند.
   final PosDeviceAlert? posDeviceAlert;
@@ -59,6 +63,10 @@ class OwnerHome {
             ? OwnerSettlement.fromJson(
                 (json['settlement'] as Map).cast<String, dynamic>())
             : null,
+        staffRequests: json['staff_requests'] is Map
+            ? OwnerStaffRequests.fromJson(
+                (json['staff_requests'] as Map).cast<String, dynamic>())
+            : const OwnerStaffRequests(),
         posDeviceAlert: json['pos_device_alert'] is Map
             ? PosDeviceAlert.fromJson(
                 (json['pos_device_alert'] as Map).cast<String, dynamic>())
@@ -289,4 +297,100 @@ class OwnerTask {
           title: app['title'] as String? ?? ''),
     );
   }
+}
+
+
+/// مجموعهٔ درخواست‌های در انتظار کارکنان در صفحهٔ خانه مدیر.
+class OwnerStaffRequests {
+  const OwnerStaffRequests({
+    this.total = 0,
+    this.items = const [],
+  });
+
+  final int total;
+  final List<OwnerStaffRequest> items;
+
+  bool get isEmpty => items.isEmpty;
+  bool get isNotEmpty => items.isNotEmpty;
+
+  factory OwnerStaffRequests.fromJson(Map<String, dynamic> json) {
+    final raw = (json['items'] as List?) ?? const [];
+    final items = [
+      for (final item in raw)
+        if (item is Map)
+          OwnerStaffRequest.fromJson(item.cast<String, dynamic>())
+    ];
+    return OwnerStaffRequests(
+      total: (json['total'] as num?)?.toInt() ?? items.length,
+      items: items,
+    );
+  }
+}
+
+/// یک ردیف در کارت «درخواست‌های کارکنان» صفحهٔ خانه.
+class OwnerStaffRequest {
+  const OwnerStaffRequest({
+    required this.type,
+    required this.typeLabel,
+    required this.id,
+    required this.title,
+    required this.amountLabel,
+    required this.subtitle,
+    required this.primaryActionLabel,
+    this.userId,
+    this.amount,
+    this.note,
+    this.timeLabel = '',
+    this.meta = const {},
+  });
+
+  /// یکی از advance، settlement، salary_payment یا penalty.
+  final String type;
+  final String typeLabel;
+  final int id;
+  final int? userId;
+  final String title;
+  final num? amount;
+
+  /// مبلغ با رقم فارسی و جداکنندهٔ هزارگان فارسی «٬» (یا برچسب ماه برای دستمزد).
+  final String amountLabel;
+  final String subtitle;
+  final String? note;
+  final String timeLabel;
+  final String primaryActionLabel;
+  final Map<String, dynamic> meta;
+
+  /// تبدیل به ساختار [OwnerSettlement] برای باز کردن شیت تأیید/رد تسویه.
+  OwnerSettlement toSettlement() => OwnerSettlement(
+        id: id,
+        seller: title,
+        kindLabel: meta['kind_label'] as String? ?? 'تحویل نقدی',
+        value: _persianGrouping(meta['value'] as String? ?? ''),
+        unit: meta['unit'] as String? ?? 'ریال',
+        timeLabel: timeLabel,
+        paidCash: meta['paid_cash'] as String?,
+        paidCard: meta['paid_card'] as String?,
+        balanceAfter: _persianGrouping(meta['balance_after'] as String? ?? ''),
+        note: note,
+        confirmText: meta['confirm_text'] as String? ?? '',
+      );
+
+  static String _persianGrouping(String value) =>
+      persianDigits(value).replaceAll(',', '٬').replaceAll('،', '٬');
+
+  factory OwnerStaffRequest.fromJson(Map<String, dynamic> json) =>
+      OwnerStaffRequest(
+        type: json['type'] as String? ?? '',
+        typeLabel: json['type_label'] as String? ?? '',
+        id: (json['id'] as num).toInt(),
+        userId: (json['user_id'] as num?)?.toInt(),
+        title: json['title'] as String? ?? '',
+        amount: json['amount'] as num?,
+        amountLabel: _persianGrouping(json['amount_label'] as String? ?? ''),
+        subtitle: _persianGrouping(json['subtitle'] as String? ?? ''),
+        note: json['note'] as String?,
+        timeLabel: persianDigits(json['time_label'] as String? ?? ''),
+        primaryActionLabel: json['primary_action_label'] as String? ?? 'تأیید',
+        meta: (json['meta'] as Map?)?.cast<String, dynamic>() ?? const {},
+      );
 }

@@ -109,6 +109,7 @@ class _FakeApi extends BakeryApi {
     int? bankAccountId,
     String? note,
     bool force = false,
+    double? bankFee,
   }) async {
     recordedExpense = {
       'category': category,
