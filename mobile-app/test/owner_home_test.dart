@@ -229,13 +229,17 @@ void main() {
 
     expect(find.byKey(const ValueKey('task-extra')), findsNothing);
     for (final action in ['بررسی', 'ثبت', 'سفارش']) {
+      await tester.scrollUntilVisible(
+          find.text(action), 200,
+          scrollable: find.byType(Scrollable).first);
       expect(
           find.ancestor(
               of: find.text(action),
               matching: find.byWidgetPredicate((w) => w is ButtonStyleButton)),
           findsOneWidget);
     }
-    await tester.ensureVisible(find.text('سفارش'));
+    await tester.drag(find.byType(ListView), const Offset(0, -250));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('سفارش'));
     await tester.pumpAndSettle();
     expect(went, ['warehouse']);
@@ -275,10 +279,15 @@ void main() {
     expect(find.byKey(const Key('owner-home-queue')), findsOneWidget);
     expect(find.textContaining('۲ خمیر منتظر چانه'), findsOneWidget);
     expect(find.textContaining('۱ چانه منتظر فروش'), findsOneWidget);
-    await tester.drag(find.byType(ListView), const Offset(0, -400));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('owner-home-quick-record')), findsOneWidget);
+    final quickFinder = find.byKey(const Key('owner-home-quick-record'));
+    expect(quickFinder, findsOneWidget);
     expect(find.text('ثبت سریع'), findsOneWidget);
+    // «ثبت سریع» باید درست زیر عنوان صفحه و بالاتر از کارت‌های مالی قرار گیرد.
+    expect(
+      tester.getTopLeft(quickFinder).dy,
+      lessThan(tester.getTopLeft(find.text('سود این ماه')).dy),
+      reason: 'ثبت سریع باید بالای کارت‌های مالی در صدر خانه مدیر باشد.',
+    );
 
     // وقتی صف کاری خالی است، اصلاً نشان داده نمی‌شود.
     final emptyQueue = {

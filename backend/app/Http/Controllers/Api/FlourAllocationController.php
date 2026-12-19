@@ -161,7 +161,7 @@ class FlourAllocationController extends Controller
                 'card_amount_formatted' => $p->card_amount_formatted,
                 'is_current' => $current !== null && $current->id === $p->id,
             ]),
-            'whole_period' => $this->wholePeriod($allocation),
+            'whole_period' => $this->wholePeriod($allocation, $current),
             // سهمیهٔ ماه در برابر آردی که واقعاً تحویل گرفته شده (خرید آرد در همان ماه شمسی).
             'receipt' => $allocation->receipt(),
             'daily_period' => $current ? $this->dailyPeriod($current, $highlightDate) : null,
@@ -234,7 +234,7 @@ class FlourAllocationController extends Controller
         return $bagWeight > 0 ? round($kg / $bagWeight, 2) : 0.0;
     }
 
-    private function wholePeriod(FlourAllocation $allocation): ?array
+    private function wholePeriod(FlourAllocation $allocation, ?FlourAllocationPeriod $current = null): ?array
     {
         $periods = $allocation->periods;
 
@@ -272,7 +272,16 @@ class FlourAllocationController extends Controller
             'is_over' => $used > $allocated,
             'allocated_bread_count' => (int) $periods->sum('allocated_bread_count'),
             'card_bread_count' => (int) $periods->sum('card_bread_count'),
-            'bread_remainder' => (int) $periods->sum('bread_remainder'),
+            'bread_remainder' => $breadRemainder = (int) $periods->sum('bread_remainder'),
+            'status' => $breadRemainder > 0 ? 'remaining' : ($breadRemainder < 0 ? 'over' : 'exact'),
+            'breakdown' => $periods->sortBy('period_number')->values()->map(fn ($p) => [
+                'number' => $p->period_number,
+                'label' => $p->label,
+                'allocated_bread_count' => $p->allocated_bread_count,
+                'card_bread_count' => $p->card_bread_count,
+                'bread_remainder' => $p->bread_remainder,
+                'is_current' => $current !== null && $current->id === $p->id,
+            ])->all(),
             'card_amount' => round($periods->sum(fn ($p) => (float) $p->card_amount), 2),
             'card_amount_formatted' => Money::format(
                 round($periods->sum(fn ($p) => (float) $p->card_amount), 2)

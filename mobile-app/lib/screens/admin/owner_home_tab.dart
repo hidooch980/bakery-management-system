@@ -195,6 +195,10 @@ class OwnerHomeView extends StatelessWidget {
                       style:
                           theme.textTheme.bodyMedium?.copyWith(color: muted))),
             ]),
+        if (onQuickRecord != null) ...[
+          const SizedBox(height: 12),
+          _QuickRecordSection(onTap: onQuickRecord!),
+        ],
         const SizedBox(height: 14),
         _Figures(home: home),
         const SizedBox(height: 14),
@@ -239,10 +243,7 @@ class OwnerHomeView extends StatelessWidget {
         else
           for (final task in home.tasks)
             _TaskRow(task: task, onTap: () => onTask(task)),
-        if (onQuickRecord != null) ...[
-          const SizedBox(height: 20),
-          _QuickRecordSection(onTap: onQuickRecord!),
-        ],
+
       ],
     );
   }
@@ -817,7 +818,7 @@ class _SettlementRejectDialogState extends State<SettlementRejectDialog> {
   }
 }
 
-/// دکمه‌های ثبت سریع برای کارهایی که مدیر از گوشی ثبت می‌کند.
+/// ردیف فشردهٔ ثبت سریع درست زیر عنوان صفحهٔ خانهٔ مدیر.
 class _QuickRecordSection extends StatelessWidget {
   const _QuickRecordSection({required this.onTap});
 
@@ -826,61 +827,63 @@ class _QuickRecordSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final kinds = AdminRecordKind.values;
+
     return Column(
       key: const Key('owner-home-quick-record'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.only(right: 4, bottom: 8),
           child: Text('ثبت سریع',
-              style: theme.textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w800)),
+              style: theme.textTheme.labelLarge
+                  ?.copyWith(color: muted, fontWeight: FontWeight.w700)),
         ),
-        const SizedBox(height: 10),
-        for (var i = 0; i < AdminRecordKind.values.length; i += 2)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              children: [
-                for (final kind in AdminRecordKind.values.skip(i).take(2)) ...[
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => onTap(kind),
-                      borderRadius: BorderRadius.circular(Corner.control),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 12),
-                        decoration: BoxDecoration(
-                          color: kind.color.withValues(alpha: 0.10),
-                          borderRadius: BorderRadius.circular(Corner.control),
-                          border: Border.all(
-                              color: kind.color.withValues(alpha: 0.30)),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(kind.icon,
-                                size: IconSize.button, color: kind.color),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                kind.label,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: kind.color,
-                                ),
-                              ),
+        Row(
+          children: [
+            for (var i = 0; i < kinds.length; i++) ...[
+              Expanded(
+                child: Material(
+                  color: kinds[i].color.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(Corner.control),
+                  child: InkWell(
+                    onTap: () => onTap(kinds[i]),
+                    borderRadius: BorderRadius.circular(Corner.control),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 4, vertical: 10),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(Corner.control),
+                        border: Border.all(
+                            color: kinds[i].color.withValues(alpha: 0.28)),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(kinds[i].icon,
+                              size: 20, color: kinds[i].color),
+                          const SizedBox(height: 5),
+                          Text(
+                            kinds[i].label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: kinds[i].color,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                  if (kind != AdminRecordKind.values.skip(i).take(2).last)
-                    const SizedBox(width: 8),
-                ],
-              ],
-            ),
-          ),
+                ),
+              ),
+              if (i != kinds.length - 1) const SizedBox(width: 6),
+            ],
+          ],
+        ),
       ],
     );
   }
