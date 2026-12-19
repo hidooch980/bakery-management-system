@@ -247,18 +247,50 @@ void main() {
     expect(find.byWidgetPredicate((w) => w is ButtonStyleButton), findsNothing);
   });
 
-  testWidgets('خانهٔ مدیر اولین تب است و نوار پایین همان شش تب می‌ماند',
+  testWidgets('نوار پایین مدیر چهار تب است (خانه، مالی، انبار، کارکنان)',
       (tester) async {
     await _app(tester, _Api(_payload()));
     expect(find.text('خانه مدیر'), findsOneWidget);
-    for (final label in ['خلاصه', 'مالی', 'انبار', 'کارکنان', 'گزارش']) {
+    for (final label in ['خانه', 'مالی', 'انبار', 'کارکنان']) {
       expect(
           find.byTooltip(label).evaluate().isNotEmpty ||
               find.text(label).evaluate().isNotEmpty,
           isTrue,
           reason: label);
     }
+    expect(find.text('خلاصه'), findsNothing);
+    expect(find.text('گزارش'), findsNothing);
     expect(find.text('از آرد تا نان'), findsOneWidget);
+  });
+
+  testWidgets('حضور، صف کاری (فقط وقتی پر است) و ثبت سریع در خانه می‌آیند',
+      (tester) async {
+    final withQueue = {
+      ..._payload(tasks: false),
+      'attendance': {'present': 6, 'active': 7},
+      'queue': {'pending_dough': 2, 'pending_chane': 1},
+    };
+    await _show(tester, OwnerHomeTab(api: _Api(withQueue)));
+    expect(find.textContaining('حضور ۶ از ۷'), findsOneWidget);
+    expect(find.byKey(const Key('owner-home-queue')), findsOneWidget);
+    expect(find.textContaining('۲ خمیر منتظر چانه'), findsOneWidget);
+    expect(find.textContaining('۱ چانه منتظر فروش'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('owner-home-quick-record')), findsOneWidget);
+    expect(find.text('ثبت سریع'), findsOneWidget);
+
+    // وقتی صف کاری خالی است، اصلاً نشان داده نمی‌شود.
+    final emptyQueue = {
+      ..._payload(tasks: false),
+      'attendance': {'present': 6, 'active': 7},
+      'queue': {'pending_dough': 0, 'pending_chane': 0},
+    };
+    await _show(
+        tester,
+        OwnerHomeTab(
+            key: const ValueKey('empty-queue'), api: _Api(emptyQueue)));
+    expect(find.byKey(const Key('owner-home-queue')), findsNothing);
   });
 
   // فقط وقتی مسیر خروجی داده شود: عکس خانهٔ ساخته‌شده. اگر BAKERY_OWNER_HOME_JSON

@@ -408,7 +408,7 @@ class _NeedSheet extends StatelessWidget {
 
   /// نام مقصد باید با عنوان تب در نوار برنامه یکسان باشد.
   static const _tabNames = {
-    'overview': 'خلاصه',
+    'overview': 'خانه',
     'finance': 'مالی',
     'warehouse': 'انبار',
     'staff': 'کارکنان',

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../models/bakery.dart';
+import 'admin_record_sheet.dart';
 import 'complete_delivery_sheet.dart';
 import 'diesel_tank_screen.dart';
 import '../../services/api_client.dart';
@@ -18,9 +20,10 @@ import 'reports/report_doc_screen.dart';
 /// عددها را سرور حساب می‌کند (همان آرایه‌ای که داشبورد پنل می‌کشد)؛ اینجا
 /// فقط چیده می‌شوند تا اپ و پنل دو جواب متفاوت ندهند.
 class OwnerHomeTab extends StatefulWidget {
-  const OwnerHomeTab({super.key, required this.api});
+  const OwnerHomeTab({super.key, required this.api, this.bakery});
 
   final BakeryApi api;
+  final Bakery? bakery;
 
   @override
   State<OwnerHomeTab> createState() => _OwnerHomeTabState();
@@ -59,10 +62,22 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
               onTask: (t) => _open(context, t),
               onConfirm: (s) => _confirm(context, s),
               onReject: (s) => _reject(context, s),
-              onPosAlert: () => _openCardSystem(context));
+              onPosAlert: () => _openCardSystem(context),
+              onQuickRecord: (k) => _openQuickRecord(context, k));
         },
       ),
     );
+  }
+
+  Future<void> _openQuickRecord(
+      BuildContext context, AdminRecordKind kind) async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) =>
+          AdminRecordSheet(api: widget.api, kind: kind, bakery: widget.bakery),
+    );
+    if (saved == true && mounted) _reload();
   }
 
   /// هشدار گزارش دستگاه: همان گزارش «کارتخوان و سامانه».
@@ -148,13 +163,15 @@ class OwnerHomeView extends StatelessWidget {
       required this.onTask,
       this.onConfirm,
       this.onReject,
-      this.onPosAlert});
+      this.onPosAlert,
+      this.onQuickRecord});
 
   final OwnerHome home;
   final void Function(OwnerTask task) onTask;
   final void Function(OwnerSettlement s)? onConfirm;
   final void Function(OwnerSettlement s)? onReject;
   final VoidCallback? onPosAlert;
+  final void Function(AdminRecordKind kind)? onQuickRecord;
 
   @override
   Widget build(BuildContext context) {
@@ -178,21 +195,14 @@ class OwnerHomeView extends StatelessWidget {
                       style:
                           theme.textTheme.bodyMedium?.copyWith(color: muted))),
             ]),
-        if (home.settlement != null) ...[
-          const SizedBox(height: 14),
-          _SettlementCard(
-              settlement: home.settlement!,
-              onConfirm: () => onConfirm?.call(home.settlement!),
-              onReject: () => onReject?.call(home.settlement!)),
-        ],
-        if (home.posDeviceAlert != null) ...[
-          const SizedBox(height: 14),
-          _PosAlertLine(alert: home.posDeviceAlert!, onTap: onPosAlert),
-        ],
         const SizedBox(height: 14),
         _Figures(home: home),
         const SizedBox(height: 14),
-        _PathCard(path: home.path),
+        _PathCard(
+          path: home.path,
+          attendance: home.attendance,
+          queue: home.queue,
+        ),
         const SizedBox(height: 22),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -201,7 +211,20 @@ class OwnerHomeView extends StatelessWidget {
                   ?.copyWith(fontWeight: FontWeight.w800)),
         ),
         const SizedBox(height: 10),
-        if (home.tasks.isEmpty)
+        if (home.settlement != null) ...[
+          _SettlementCard(
+              settlement: home.settlement!,
+              onConfirm: () => onConfirm?.call(home.settlement!),
+              onReject: () => onReject?.call(home.settlement!)),
+          const SizedBox(height: 10),
+        ],
+        if (home.posDeviceAlert != null) ...[
+          _PosAlertLine(alert: home.posDeviceAlert!, onTap: onPosAlert),
+          const SizedBox(height: 10),
+        ],
+        if (home.tasks.isEmpty &&
+            home.settlement == null &&
+            home.posDeviceAlert == null)
           Card(
               child: Padding(
             padding: const EdgeInsets.all(18),
@@ -216,6 +239,10 @@ class OwnerHomeView extends StatelessWidget {
         else
           for (final task in home.tasks)
             _TaskRow(task: task, onTap: () => onTask(task)),
+        if (onQuickRecord != null) ...[
+          const SizedBox(height: 20),
+          _QuickRecordSection(onTap: onQuickRecord!),
+        ],
       ],
     );
   }
@@ -313,14 +340,27 @@ class _Figures extends StatelessWidget {
 }
 
 class _PathCard extends StatelessWidget {
-  const _PathCard({required this.path});
+  const _PathCard({required this.path, this.attendance, this.queue});
   final OwnerPath path;
+  final OwnerAttendance? attendance;
+  final OwnerQueue? queue;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final base = theme.textTheme.titleMedium?.copyWith(height: 1.9);
+    final metaParts = <String>[
+      if (path.date != null) path.date!,
+      if (attendance != null && attendance!.active > 0)
+        persianDigits('حضور ${attendance!.present} از ${attendance!.active}'),
+    ];
+    final queueParts = <String>[
+      if (queue != null && queue!.pendingDough > 0)
+        persianDigits('${queue!.pendingDough} خمیر منتظر چانه'),
+      if (queue != null && queue!.pendingChane > 0)
+        persianDigits('${queue!.pendingChane} چانه منتظر فروش'),
+    ];
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
@@ -332,9 +372,12 @@ class _PathCard extends StatelessWidget {
                   style: theme.textTheme.titleMedium
                       ?.copyWith(fontWeight: FontWeight.w800)),
             ),
-            if (path.date != null)
-              Text(path.date!,
-                  style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+            if (metaParts.isNotEmpty)
+              Flexible(
+                child: Text(metaParts.join(' · '),
+                    textAlign: TextAlign.end,
+                    style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+              ),
           ]),
           const SizedBox(height: 6),
           Text.rich(
@@ -386,6 +429,24 @@ class _PathCard extends StatelessWidget {
             Text(path.trend!,
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+          ],
+          if (queueParts.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            const Divider(height: 1),
+            const SizedBox(height: 8),
+            Row(
+              key: const Key('owner-home-queue'),
+              children: [
+                Icon(Icons.schedule_rounded,
+                    size: IconSize.inline, color: AppColors.warning),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text('در صف: ${queueParts.join(' · ')}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                          color: muted, fontWeight: FontWeight.w600)),
+                ),
+              ],
+            ),
           ],
         ]),
       ),
@@ -751,6 +812,75 @@ class _SettlementRejectDialogState extends State<SettlementRejectDialog> {
               ready ? () => Navigator.pop(context, _reason.text.trim()) : null,
           child: const Text('رد درخواست'),
         ),
+      ],
+    );
+  }
+}
+
+/// دکمه‌های ثبت سریع برای کارهایی که مدیر از گوشی ثبت می‌کند.
+class _QuickRecordSection extends StatelessWidget {
+  const _QuickRecordSection({required this.onTap});
+
+  final void Function(AdminRecordKind kind) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      key: const Key('owner-home-quick-record'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text('ثبت سریع',
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w800)),
+        ),
+        const SizedBox(height: 10),
+        for (var i = 0; i < AdminRecordKind.values.length; i += 2)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                for (final kind in AdminRecordKind.values.skip(i).take(2)) ...[
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => onTap(kind),
+                      borderRadius: BorderRadius.circular(Corner.control),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: kind.color.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(Corner.control),
+                          border: Border.all(
+                              color: kind.color.withValues(alpha: 0.30)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(kind.icon,
+                                size: IconSize.button, color: kind.color),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                kind.label,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: kind.color,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (kind != AdminRecordKind.values.skip(i).take(2).last)
+                    const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
       ],
     );
   }

@@ -14,6 +14,8 @@ class OwnerHome {
     required this.currency,
     this.settlement,
     this.posDeviceAlert,
+    this.attendance,
+    this.queue,
   });
 
   final String title;
@@ -30,6 +32,12 @@ class OwnerHome {
 
   /// هشدار گزارش دستگاه کارتخوان؛ null وقتی آمده و با ثبت ما می‌خواند.
   final PosDeviceAlert? posDeviceAlert;
+
+  /// حضور امروز در برابر کارکنان فعال؛ وقتی سرور نفرستد، null.
+  final OwnerAttendance? attendance;
+
+  /// صف کاریِ در انتظار؛ در صفحه فقط وقتی پر است نشان داده می‌شود.
+  final OwnerQueue? queue;
 
   factory OwnerHome.fromJson(Map<String, dynamic> json) => OwnerHome(
         title: json['title'] as String? ?? 'خانه مدیر',
@@ -55,6 +63,41 @@ class OwnerHome {
             ? PosDeviceAlert.fromJson(
                 (json['pos_device_alert'] as Map).cast<String, dynamic>())
             : null,
+        attendance: json['attendance'] is Map
+            ? OwnerAttendance.fromJson(
+                (json['attendance'] as Map).cast<String, dynamic>())
+            : null,
+        queue: json['queue'] is Map
+            ? OwnerQueue.fromJson(
+                (json['queue'] as Map).cast<String, dynamic>())
+            : null,
+      );
+}
+
+class OwnerAttendance {
+  const OwnerAttendance({required this.present, required this.active});
+
+  final int present;
+  final int active;
+
+  factory OwnerAttendance.fromJson(Map<String, dynamic> json) =>
+      OwnerAttendance(
+        present: (json['present'] as num?)?.toInt() ?? 0,
+        active: (json['active'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class OwnerQueue {
+  const OwnerQueue({required this.pendingDough, required this.pendingChane});
+
+  final int pendingDough;
+  final int pendingChane;
+
+  bool get isEmpty => pendingDough <= 0 && pendingChane <= 0;
+
+  factory OwnerQueue.fromJson(Map<String, dynamic> json) => OwnerQueue(
+        pendingDough: (json['pending_dough'] as num?)?.toInt() ?? 0,
+        pendingChane: (json['pending_chane'] as num?)?.toInt() ?? 0,
       );
 }
 

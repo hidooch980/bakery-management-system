@@ -23,7 +23,7 @@ import 'profit_and_loss_section.dart';
 import 'share_split_section.dart';
 import 'sales_breakdown_section.dart';
 import 'seller_debts_section.dart';
-import 'seller_performance_section.dart';
+import 'reports/report_links.dart';
 import 'supplier_debts_section.dart';
 
 /// درآمد، هزینه و سود در بازه انتخاب‌شده.
@@ -333,11 +333,6 @@ class _AdminFinanceTabState extends State<AdminFinanceTab> {
                         FollowUpsSection(api: widget.api)
                       ])),
               AdminDetailGroup(
-                  title: 'عملکرد فروشندگان',
-                  subtitle: 'فروش و تسویه هر فروشنده',
-                  icon: Icons.storefront_outlined,
-                  builder: (_) => SellerPerformanceSection(api: widget.api)),
-              AdminDetailGroup(
                   title: 'سود و سهم شرکا',
                   subtitle: 'صورت سود و زیان و پرداخت سهم',
                   icon: Icons.pie_chart_outline,
@@ -356,6 +351,44 @@ class _AdminFinanceTabState extends State<AdminFinanceTab> {
                   subtitle: 'دارایی‌ها، بدهی‌ها و سرمایه نانوایی',
                   icon: Icons.balance,
                   builder: (_) => BalanceSheetSection(api: widget.api)),
+              const SizedBox(height: 16),
+              ReportLinksSection(
+                api: widget.api,
+                title: 'گزارش‌های مالی',
+                items: const [
+                  ReportLinkItem(
+                    reportKey: 'card-system',
+                    title: 'کارتخوان و سامانه',
+                    subtitle: 'سهمیه، نان کارتخوانِ ثبت‌شده و رقم سامانه، هر ۱۰ روز کنار هم',
+                    icon: Icons.credit_card_rounded,
+                  ),
+                  ReportLinkItem(
+                    reportKey: 'cashflow',
+                    title: 'پول و پیش‌بینی',
+                    subtitle: 'بانک، صندوق، وام و بدهی‌ها امروز و پیش‌بینی نقدینگی',
+                    icon: Icons.account_balance_rounded,
+                    ignoresPeriod: true,
+                  ),
+                  ReportLinkItem(
+                    reportKey: 'summary',
+                    title: 'خلاصهٔ دوره',
+                    subtitle: 'درآمد، هزینه، سود، فروش، آرد و بازده با مقایسه با دورهٔ قبل',
+                    icon: Icons.insights_rounded,
+                  ),
+                  ReportLinkItem(
+                    reportKey: 'income',
+                    title: 'گزارش درآمد',
+                    subtitle: 'از کجا پول آمد: نان به نوع پرداخت، آرد و درآمد متفرقه',
+                    icon: Icons.trending_up_rounded,
+                  ),
+                  ReportLinkItem(
+                    reportKey: 'expenses',
+                    title: 'گزارش هزینه‌ها',
+                    subtitle: 'هزینه به دسته و بازه؛ برداشت مالک جدا از هزینهٔ نانوایی',
+                    icon: Icons.receipt_long_rounded,
+                  ),
+                ],
+              ),
             ],
           );
         },
