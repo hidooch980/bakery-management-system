@@ -11,6 +11,7 @@ import '../../widgets/admin_detail_group.dart';
 import 'admin_home_screen.dart';
 import 'balance_sheet_section.dart';
 import 'bank_balances_section.dart';
+import 'expense_category_sheet.dart';
 import 'bank_loans_screen.dart';
 import 'bank_sms/bank_sms_pages.dart';
 import 'cash_count_sheet.dart';
@@ -253,7 +254,10 @@ class _AdminFinanceTabState extends State<AdminFinanceTab> {
                   subtitle: 'حساب بانکی، صندوق و اقساط وام',
                   icon: Icons.account_balance_wallet_outlined,
                   builder: (_) => Column(children: [
-                        BankBalancesSection(api: widget.api),
+                        BankBalancesSection(
+                          api: widget.api,
+                          currency: widget.bakery?.currency ?? Currency.rial,
+                        ),
                         const SizedBox(height: 12),
                         OutlinedButton.icon(
                             onPressed: () => Navigator.push(
@@ -527,6 +531,20 @@ class _AdminFinanceTabState extends State<AdminFinanceTab> {
                         AdminRow(
                           label: '${byCategory[i]['label']}',
                           value: '${byCategory[i]['amount_formatted']}',
+                          onTap: () async {
+                            final range = _reportRange();
+                            final changed = await showCategoryExpensesSheet(
+                              context,
+                              api: widget.api,
+                              category: '${byCategory[i]['category'] ?? ''}',
+                              categoryLabel: '${byCategory[i]['label'] ?? ''}',
+                              from: range.from,
+                              to: range.to,
+                            );
+                            if (changed == true && mounted) {
+                              _reload();
+                            }
+                          },
                         ),
                       ],
                     ],

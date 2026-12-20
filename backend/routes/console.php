@@ -125,3 +125,24 @@ Schedule::command('reports:trend-alert --scheduled')
     ->weeklyOn(6, '09:30')
     ->timezone('Asia/Tehran')
     ->withoutOverlapping();
+
+/*
+ * خلاصه و هشدارهای خودکار رایگان در بله (بدون پیامک):
+ * - خلاصهٔ شبانهٔ فروش و ماندهٔ فروشندگان (۲۱:۳۰؛ تعطیلی ۱۵ و ۲۵ رد می‌شود)
+ * - هشدار کمبود آرد انبار (۰۸:۳۰ و ۱۸:۳۰؛ با خنک‌سازی ۲۴ ساعته)
+ * - یادآور پایان ماه برای بیمهٔ سرجمع (روزهای ۲۶ تا ۲۸ ساعت ۱۰:۰۰؛ یک‌بار در ماه)
+ */
+Schedule::command('bale:nightly-summary')
+    ->dailyAt('21:30')
+    ->timezone('Asia/Tehran')
+    ->withoutOverlapping();
+
+Schedule::command('bale:low-flour-alert')
+    ->twiceDailyAt(8, 18, 30)
+    ->timezone('Asia/Tehran')
+    ->withoutOverlapping();
+
+Schedule::command('bale:insurance-reminder')
+    ->dailyAt('10:00')
+    ->timezone('Asia/Tehran')
+    ->withoutOverlapping();

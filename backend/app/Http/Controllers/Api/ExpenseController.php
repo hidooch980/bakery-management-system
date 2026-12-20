@@ -147,6 +147,16 @@ class ExpenseController extends Controller
             'bank_account_id' => ['sometimes', 'nullable', 'exists:bank_accounts,id'],
         ]);
 
+        if (
+            isset($data['category'])
+            && $data['category'] !== $expense->category
+            && $expense->bank_fee_source_type !== null
+        ) {
+            throw ValidationException::withMessages([
+                'category' => ['دستهٔ کارمزد بانکیِ متصل به پرداخت قابل تغییر نیست.'],
+            ]);
+        }
+
         if (isset($data['spent_on'])) {
             $data['spent_on'] = Jalali::parseFlexible($data['spent_on']) ?? $expense->spent_on;
         }
@@ -356,6 +366,7 @@ class ExpenseController extends Controller
             'covered_month_jalali' => $expense->covered_month_jalali,
             'covered_month_label' => $expense->covered_month_label,
             'bank_account_id' => $expense->bank_account_id,
+            'is_linked_bank_fee' => $expense->bank_fee_source_type !== null,
             'note' => $expense->note,
             'user' => $expense->relationLoaded('user') ? $expense->user?->only(['id', 'name']) : null,
         ];

@@ -920,6 +920,27 @@ class BakeryApi {
     return BankBalances.fromJson(body['data'] as Map<String, dynamic>);
   }
 
+  /// انتقال وجه بین دو حساب بانکی/صندوق فعال، همراه با کارمزد بانکی اختیاری.
+  Future<void> transferBetweenBankAccounts({
+    required int fromAccountId,
+    required int toAccountId,
+    required double amount,
+    double? bankFee,
+    String? note,
+    String? occurredOn,
+  }) async {
+    await _client.post('/bank-accounts/transfer', {
+      'from_account_id': fromAccountId,
+      'to_account_id': toAccountId,
+      'amount': amount,
+      if (bankFee != null && bankFee > 0) 'bank_fee': bankFee,
+      if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      if (occurredOn != null && occurredOn.isNotEmpty)
+        'occurred_on': occurredOn,
+    });
+    await _client.clearCache();
+  }
+
   /// What the books say is in the drawer, and every count made against it.
   ///
   /// Not cached: the figure somebody is about to count against has to be
@@ -1543,8 +1564,33 @@ class BakeryApi {
         const <String, dynamic>{};
   }
 
+  /// فهرست هزینه‌های ثبت‌شده با فیلتر اختیاری دسته و بازهٔ تاریخ.
+  Future<List<Map<String, dynamic>>> expenses({
+    String? category,
+    String? from,
+    String? to,
+    int page = 1,
+  }) async {
+    final body = await _client.getCached(
+      '/expenses',
+      query: {
+        if (category != null && category.isNotEmpty) 'category': category,
+        if (from != null && from.isNotEmpty) 'from': from,
+        if (to != null && to.isNotEmpty) 'to': to,
+        'page': '$page',
+      },
+    );
+    final data = body['data'];
+    final items = data is Map ? (data['data'] as List?) : (data as List?);
+    return (items ?? const [])
+        .whereType<Map>()
+        .map((e) => e.cast<String, dynamic>())
+        .toList();
+  }
+
   Future<void> updateExpense(
     int id, {
+    String? category,
     String? title,
     double? amount,
     String? spentOn,
@@ -1553,6 +1599,7 @@ class BakeryApi {
     String? note,
   }) async {
     await _client.put('/expenses/$id', {
+      if (category != null && category.isNotEmpty) 'category': category,
       if (title != null) 'title': title,
       if (amount != null) 'amount': amount,
       if (spentOn != null && spentOn.isNotEmpty) 'spent_on': spentOn,
@@ -1561,6 +1608,7 @@ class BakeryApi {
       if (bankAccountId != null) 'bank_account_id': bankAccountId,
       if (note != null) 'note': note,
     });
+    await _client.clearCache();
   }
 
   /// Money in.
