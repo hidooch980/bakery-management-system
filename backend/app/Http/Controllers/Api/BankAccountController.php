@@ -12,6 +12,7 @@ use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class BankAccountController extends Controller
 {
@@ -139,6 +140,12 @@ class BankAccountController extends Controller
 
         $from = BankAccount::find($data['from_account_id']);
         $to = BankAccount::find($data['to_account_id']);
+
+        if (! $from->is_active || ! $to->is_active) {
+            throw ValidationException::withMessages([
+                'from_account_id' => ['انتقال فقط بین حساب‌های فعال مجاز است.'],
+            ]);
+        }
 
         BankFeeRecorder::assertAllowed($data['bank_fee'] ?? null, $from->id);
         $amount = Money::toToman($data['amount']);

@@ -15,6 +15,11 @@ class ManagerAlert
         self::$captured = [];
     }
 
+    public static function unfake(): void
+    {
+        self::$captured = null;
+    }
+
     /** @return array<int, string> */
     public static function sent(): array
     {
