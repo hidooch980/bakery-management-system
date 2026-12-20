@@ -11,6 +11,7 @@ class BankAccount {
     this.label,
     this.bankName,
     this.isDefault = false,
+    this.isCashBox = false,
     this.isActive = true,
     this.isOverdrawn = false,
   });
@@ -30,6 +31,7 @@ class BankAccount {
   final String balanceFormatted;
 
   final bool isDefault;
+  final bool isCashBox;
   final bool isActive;
   final bool isOverdrawn;
 
@@ -49,6 +51,7 @@ class BankAccount {
         balance: _toDouble(json['balance']),
         balanceFormatted: json['balance_formatted'] as String? ?? '',
         isDefault: _toBool(json['is_default']),
+        isCashBox: _toBool(json['is_cash_box']),
         isActive: _toBool(json['is_active']),
         isOverdrawn: _toBool(json['is_overdrawn']),
       );

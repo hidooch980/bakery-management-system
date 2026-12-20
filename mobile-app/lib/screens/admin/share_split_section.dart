@@ -4,6 +4,7 @@ import '../../models/bank_account.dart';
 import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/formatters.dart';
 import '../../utils/json.dart';
 import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
@@ -267,6 +268,18 @@ class _PaySheetState extends State<_PaySheet> {
   final _note = TextEditingController();
   int? _accountId;
 
+  bool get _hideBankFee {
+    if (_accountId == null) return true;
+    for (final a in widget.accounts) {
+      if (a.id == _accountId) return a.isCashBox;
+    }
+    return false;
+  }
+
+  Currency get _currency => widget.accounts.isEmpty
+      ? Currency.rial
+      : Currency.fromLabel(widget.accounts.first.balanceFormatted);
+
   @override
   void dispose() {
     _amount.dispose();
@@ -323,11 +336,16 @@ class _PaySheetState extends State<_PaySheet> {
                     child: Text(account.title),
                   ),
               ],
-              onChanged: (v) => setState(() => _accountId = v),
+              onChanged: (v) => setState(() {
+                _accountId = v;
+                if (_hideBankFee) _bankFee.clear();
+              }),
             ),
           ],
-          const SizedBox(height: 12),
-          BankFeeField(controller: _bankFee),
+          if (!_hideBankFee) ...[
+            const SizedBox(height: 12),
+            BankFeeField(controller: _bankFee, currency: _currency),
+          ],
           const SizedBox(height: 12),
           TextField(
             controller: _note,
@@ -341,7 +359,7 @@ class _PaySheetState extends State<_PaySheet> {
           FilledButton(
             onPressed: () {
               final typed = _amount.text.trim();
-              final amount = typed.isEmpty ? null : double.tryParse(typed);
+              final amount = typed.isEmpty ? null : MoneyFormat.parseInput(typed);
 
               // A number that will not parse is not the same as leaving
               // the field empty, and treating it as «all of it» would pay
@@ -356,7 +374,7 @@ class _PaySheetState extends State<_PaySheet> {
                 amount: amount,
                 accountId: _accountId,
                 note: _note.text.trim().isEmpty ? null : _note.text.trim(),
-                bankFee: BankFeeField.parse(_bankFee.text),
+                bankFee: _hideBankFee ? null : BankFeeField.parse(_bankFee.text),
               ));
             },
             child: const Text('ثبت پرداخت'),

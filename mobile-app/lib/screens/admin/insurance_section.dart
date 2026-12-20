@@ -79,6 +79,18 @@ class _InsuranceSectionState extends State<InsuranceSection> {
   String? _selectedMonth;
   int? _editingExpenseId;
   int? _accountId;
+
+  bool get _isCashSelected {
+    if (_accountId == null) return false;
+    for (final a in widget.accounts) {
+      if (a.id == _accountId) return a.isCashBox;
+    }
+    return false;
+  }
+
+  Currency get _currency => widget.accounts.isEmpty
+      ? Currency.rial
+      : Currency.fromLabel(widget.accounts.first.balanceFormatted);
   bool _saving = false;
   final _amount = TextEditingController();
   final _bankFee = TextEditingController();
@@ -185,7 +197,7 @@ class _InsuranceSectionState extends State<InsuranceSection> {
           spentOn: spentOn,
           coveredMonth: monthJalali,
           bankAccountId: _accountId,
-          bankFee: BankFeeField.parse(_bankFee.text),
+          bankFee: _isCashSelected ? null : BankFeeField.parse(_bankFee.text),
         );
         if (!mounted) return;
         showMessage(
@@ -324,12 +336,19 @@ class _InsuranceSectionState extends State<InsuranceSection> {
                       for (final a in widget.accounts)
                         DropdownMenuItem(value: a.id, child: Text(a.title)),
                     ],
-                    onChanged: (v) => setState(() => _accountId = v),
+                    onChanged: (v) => setState(() {
+                      _accountId = v;
+                      if (_isCashSelected) _bankFee.clear();
+                    }),
                   ),
                 ],
-                if (_editingExpenseId == null) ...[
+                if (_editingExpenseId == null && !_isCashSelected) ...[
                   const SizedBox(height: 12),
-                  BankFeeField(controller: _bankFee, enabled: !_saving),
+                  BankFeeField(
+                    controller: _bankFee,
+                    enabled: !_saving,
+                    currency: _currency,
+                  ),
                 ],
                 const SizedBox(height: 14),
                 FilledButton(

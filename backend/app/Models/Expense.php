@@ -79,6 +79,8 @@ class Expense extends Model
         'spent_on',
         'covered_month',
         'bank_account_id',
+        'bank_fee_source_type',
+        'bank_fee_source_id',
         'note',
     ];
 

@@ -66,6 +66,12 @@ class SupplierPaymentController extends Controller
             }
         }
 
+        BankFeeRecorder::assertAllowed(
+            $data['bank_fee'] ?? null,
+            $this->accountFor($data),
+            paidInCash: (bool) ($data['paid_in_cash'] ?? false),
+        );
+
         $payment = DB::transaction(function () use ($data, $request) {
             $payment = SupplierPayment::create([
                 'supplier_id' => $data['supplier_id'],
@@ -84,6 +90,7 @@ class SupplierPaymentController extends Controller
                 $payment->bank_account_id,
                 $payment->paid_on,
                 trim('کارمزد بانکی — پرداخت به '.($payment->supplier?->name ?? '')),
+                source: $payment,
             );
 
             return $payment;

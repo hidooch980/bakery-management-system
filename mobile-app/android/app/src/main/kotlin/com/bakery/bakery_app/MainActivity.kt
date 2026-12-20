@@ -3,6 +3,7 @@ package com.bakery.bakery_app
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -26,6 +27,56 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                 } else {
                     result.notImplemented()
+                }
+            }
+
+        // دانلود پایدار به‌روزرسانی از طریق DownloadManager سیستم‌عامل
+        val apkDownloader = ApkDownloadHelper(this)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bakery/apk_download")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "startOrAttach" -> {
+                        val url = call.argument<String>("url")
+                        val fileName = call.argument<String>("fileName")
+                        val title = call.argument<String>("title") ?: "به‌روزرسانی مدیریت نانوایی"
+                        if (url.isNullOrBlank() || fileName.isNullOrBlank()) {
+                            result.error("invalid_args", "آدرس یا نام فایل معتبر نیست.", null)
+                        } else {
+                            try {
+                                result.success(apkDownloader.startOrAttach(url, fileName, title))
+                            } catch (e: Exception) {
+                                result.error("enqueue_failed", e.message ?: "شروع دانلود ممکن نشد.", null)
+                            }
+                        }
+                    }
+                    "query" -> {
+                        val id = (call.argument<Number>("downloadId"))?.toLong()
+                        if (id == null) {
+                            result.error("invalid_args", "شناسه دانلود معتبر نیست.", null)
+                        } else {
+                            result.success(apkDownloader.query(id))
+                        }
+                    }
+                    "cancel" -> {
+                        val id = (call.argument<Number>("downloadId"))?.toLong()
+                        if (id != null) {
+                            apkDownloader.cancel(id)
+                        }
+                        result.success(null)
+                    }
+                    "getDownloadDir" -> result.success(apkDownloader.getDownloadDir())
+                    "setKeepScreenOn" -> {
+                        val on = call.argument<Boolean>("on") == true
+                        runOnUiThread {
+                            if (on) {
+                                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            } else {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            }
+                        }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
                 }
             }
 

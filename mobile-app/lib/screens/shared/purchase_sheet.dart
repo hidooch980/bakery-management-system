@@ -4,6 +4,7 @@ import '../../models/purchase.dart';
 import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/formatters.dart';
 import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
 
@@ -184,10 +185,10 @@ class _PurchaseSheetState extends State<PurchaseSheet> {
         supplierId: _supplier?.id,
         supplierName: _newSupplier.text.trim(),
         invoiceNo: _invoiceNo.text.trim(),
-        paidAmount: double.tryParse(_paid.text.trim()) ?? 0,
+        paidAmount: MoneyFormat.parseInput(_paid.text) ?? 0,
         force: force,
         receivedBy: _receiver,
-        bankFee: (double.tryParse(_paid.text.trim()) ?? 0) > 0
+        bankFee: (MoneyFormat.parseInput(_paid.text) ?? 0) > 0
             ? BankFeeField.parse(_bankFee.text)
             : null,
       );
@@ -325,7 +326,12 @@ class _PurchaseSheetState extends State<PurchaseSheet> {
                 TextField(
                   controller: _paid,
                   keyboardType: TextInputType.number,
-                  onChanged: (_) => setState(() {}),
+                  inputFormatters: const [GroupedAmountInputFormatter()],
+                  onChanged: (_) => setState(() {
+                    if ((MoneyFormat.parseInput(_paid.text) ?? 0) <= 0) {
+                      _bankFee.clear();
+                    }
+                  }),
                   decoration: InputDecoration(
                     labelText: 'پرداخت‌شده هنگام تحویل',
                     helperText: 'خالی یعنی چیزی پرداخت نشده و روی حساب می‌ماند',
@@ -333,9 +339,13 @@ class _PurchaseSheetState extends State<PurchaseSheet> {
                     suffixText: options.currencyLabel,
                   ),
                 ),
-                if ((double.tryParse(_paid.text.trim()) ?? 0) > 0) ...[
+                if ((MoneyFormat.parseInput(_paid.text) ?? 0) > 0) ...[
                   const SizedBox(height: 12),
-                  BankFeeField(controller: _bankFee, enabled: !_saving),
+                  BankFeeField(
+                    controller: _bankFee,
+                    enabled: !_saving,
+                    currency: Currency.fromLabel(options.currencyLabel),
+                  ),
                 ],
                 const SizedBox(height: 20),
 

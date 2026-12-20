@@ -294,4 +294,154 @@ class BankFeeRecordingTest extends TestCase
             ->assertStatus(422)
             ->assertJsonValidationErrors(['bank_fee']);
     }
+
+    public function test_کارمزد_بانکی_روی_پرداخت_نقدی_یا_صندوق_رد_می‌شود(): void
+    {
+        $cashBox = BankAccount::create([
+            'title' => 'صندوق نقد',
+            'opening_balance' => 1000000,
+            'is_cash_box' => true,
+            'is_active' => true,
+        ]);
+
+        // ۱. هزینه با paid_in_cash
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/v1/expenses', [
+                'category' => 'fuel',
+                'title' => 'گازوئیل نقدی',
+                'amount' => 500000,
+                'paid_in_cash' => true,
+                'bank_fee' => 10000,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['bank_fee']);
+
+        // ۲. هزینه با حساب صندوق نقد
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/v1/expenses', [
+                'category' => 'fuel',
+                'title' => 'گازوئیل از صندوق',
+                'amount' => 500000,
+                'bank_account_id' => $cashBox->id,
+                'bank_fee' => 10000,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['bank_fee']);
+
+        // ۳. پرداخت تأمین‌کننده به‌صورت نقدی
+        $supplier = Supplier::create(['name' => 'آسیاب نقدی']);
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/v1/supplier-payments', [
+                'supplier_id' => $supplier->id,
+                'amount' => 500000,
+                'paid_in_cash' => true,
+                'bank_fee' => 10000,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['bank_fee']);
+
+        // ۴. انتقال از صندوق نقد
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/v1/bank-accounts/transfer', [
+                'from_account_id' => $cashBox->id,
+                'to_account_id' => $this->bank->id,
+                'amount' => 500000,
+                'bank_fee' => 10000,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['bank_fee']);
+
+        $this->assertSame(0, Expense::where('category', Expense::BANK_FEE)->count());
+    }
+
+    public function test_کارمزد_بانکی_روی_خرید_نسیه_و_فیش_پرداخت‌نشده_و_شریک_بدون_حساب_رد_می‌شود(): void
+    {
+        // ۱. خرید نسیه (paid_amount = 0)
+        $supplier = Supplier::create(['name' => 'آسیاب نسیه']);
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/v1/purchases', [
+                'supplier_id' => $supplier->id,
+                'paid_amount' => 0,
+                'bank_account_id' => $this->bank->id,
+                'bank_fee' => 15000,
+                'items' => [
+                    ['title' => 'آرد', 'amount' => 2000000],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['bank_fee']);
+
+        // ۲. فیش حقوقی پرداخت‌نشده (paid_on = null)
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/v1/salaries', [
+                'user_id' => $this->worker->id,
+                'period_start' => '1405/08/01',
+                'base_amount' => 15000000,
+                'bank_account_id' => $this->bank->id,
+                'bank_fee' => 15000,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['bank_fee']);
+
+        // ۳. تسویه شریک بدون انتخاب حساب بانکی
+        $share = BakeryShare::create(['name' => 'شریک تست', 'dang' => 3]);
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson("/api/v1/shares/{$share->id}/settle", [
+                'from' => '2026-12-01',
+                'to' => '2026-12-15',
+                'amount' => 500000,
+                'bank_fee' => 15000,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['bank_fee']);
+
+        $this->assertSame(0, Expense::where('category', Expense::BANK_FEE)->count());
+    }
+
+    public function test_حذف_پرداخت_اصلی_کارمزد_بانکی_متصل_را_خودکار_پاک_می‌کند(): void
+    {
+        // ثبت هزینه با کارمزد بانکی
+        $res = $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/v1/expenses', [
+                'category' => 'utilities',
+                'title' => 'قبض برق',
+                'amount' => 2000000, // ۲۰۰٬۰۰۰ تومان
+                'bank_account_id' => $this->bank->id,
+                'bank_fee' => 10000, // ۱٬۰۰۰ تومان
+            ])
+            ->assertCreated();
+
+        $expenseId = $res->json('data.id');
+        $this->assertSame(1, Expense::where('category', Expense::BANK_FEE)->count());
+        $this->assertEquals(10000000.0 - 201000.0, (float) $this->bank->fresh()->balance);
+
+        // حذف هزینهٔ اصلی باید ردیف کارمزد متصل را هم حذف کند و موجودی برگردد
+        $this->actingAs($this->admin, 'sanctum')
+            ->deleteJson("/api/v1/expenses/{$expenseId}")
+            ->assertOk();
+
+        $this->assertSame(0, Expense::where('category', Expense::BANK_FEE)->count());
+        $this->assertEquals(10000000.0, (float) $this->bank->fresh()->balance);
+
+        // ثبت مساعده با کارمزد و حذف آن
+        $advRes = $this->actingAs($this->admin, 'sanctum')
+            ->postJson('/api/v1/staff-advances', [
+                'user_id' => $this->worker->id,
+                'amount' => 1000000, // ۱۰۰٬۰۰۰ تومان
+                'bank_account_id' => $this->bank->id,
+                'bank_fee' => 20000, // ۲٬۰۰۰ تومان
+            ])
+            ->assertCreated();
+
+        $advanceId = $advRes->json('data.id');
+        $this->assertSame(1, Expense::where('category', Expense::BANK_FEE)->count());
+        $this->assertEquals(10000000.0 - 102000.0, (float) $this->bank->fresh()->balance);
+
+        $this->actingAs($this->admin, 'sanctum')
+            ->deleteJson("/api/v1/staff-advances/{$advanceId}")
+            ->assertOk();
+
+        $this->assertSame(0, Expense::where('category', Expense::BANK_FEE)->count());
+        $this->assertEquals(10000000.0, (float) $this->bank->fresh()->balance);
+    }
 }

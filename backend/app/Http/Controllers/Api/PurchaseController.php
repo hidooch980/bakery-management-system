@@ -195,6 +195,16 @@ class PurchaseController extends Controller
             return $this->error($invalid, 422);
         }
 
+        $paidAmount = Money::toToman($data['paid_amount'] ?? 0);
+        BankFeeRecorder::assertAllowed(
+            $data['bank_fee'] ?? null,
+            $this->accountFor($data),
+            paidInCash: (bool) ($data['paid_in_cash'] ?? false),
+            forbiddenReason: $paidAmount <= 0.0
+                ? 'برای خرید نسیه یا بدون پرداخت، کارمزد بانکی قابل ثبت نیست.'
+                : null,
+        );
+
         $purchase = DB::transaction(function () use ($data, $request) {
             $supplierId = $data['supplier_id']
                 ?? Supplier::firstOrCreate(['name' => trim($data['supplier_name'])])->id;
@@ -234,6 +244,7 @@ class PurchaseController extends Controller
                 $purchase->bank_account_id,
                 $purchase->purchased_on,
                 trim('کارمزد بانکی — خرید '.($purchase->supplier?->name ?? '')),
+                source: $purchase,
             );
 
             return $purchase;

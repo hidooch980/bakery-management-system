@@ -117,6 +117,11 @@ class StaffAdvanceRequestController extends Controller
             return $this->error('به این درخواست قبلاً پاسخ داده شده است.', 409);
         }
 
+        BankFeeRecorder::assertAllowed(
+            $data['bank_fee'] ?? null,
+            isset($data['bank_account_id']) ? (int) $data['bank_account_id'] : null,
+        );
+
         $advance = DB::transaction(function () use ($advanceRequest, $request, $data) {
             $advance = $advanceRequest->approve(
                 $request->user(),
@@ -131,6 +136,7 @@ class StaffAdvanceRequestController extends Controller
                 $advance->bank_account_id,
                 $advance->paid_on,
                 trim('کارمزد بانکی — مساعده '.($advanceRequest->user?->name ?? '')),
+                source: $advance,
             );
 
             return $advance;

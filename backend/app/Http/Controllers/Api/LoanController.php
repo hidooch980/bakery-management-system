@@ -58,6 +58,7 @@ class LoanController extends Controller
             throw ValidationException::withMessages(['paid_on' => ['تاریخ پرداخت باید معتبر و حداکثر امروز باشد.']]);
         }
         BankAccount::where('is_active', true)->findOrFail($data['bank_account_id']);
+        BankFeeRecorder::assertAllowed($data['bank_fee'] ?? null, (int) $data['bank_account_id']);
 
         return DB::transaction(function () use ($loan, $data, $date, $request) {
             $locked = Loan::lockForUpdate()->findOrFail($loan->id);
@@ -81,6 +82,7 @@ class LoanController extends Controller
                 $payment->bank_account_id,
                 $payment->paid_on,
                 trim('کارمزد بانکی — قسط وام '.($locked->title ?? '')),
+                source: $payment,
             );
 
             return $this->success(['id' => $payment->id], 'پرداخت قسط و گردش حساب ثبت شد.', 201);

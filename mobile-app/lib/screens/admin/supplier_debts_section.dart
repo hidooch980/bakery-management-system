@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/purchase.dart';
 import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
+import '../../utils/formatters.dart';
 import '../../utils/one_write.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/bank_fee_field.dart';
@@ -42,7 +43,9 @@ class _SupplierDebtsSectionState extends State<SupplierDebtsSection> {
     _debts = widget.api.supplierBalances();
   }
 
-  void _reload() => setState(() => _debts = widget.api.supplierBalances());
+  void _reload() => setState(() {
+        _debts = widget.api.supplierBalances();
+      });
 
   Future<void> _pay(SupplierBalance supplier) async {
     final controller = TextEditingController();
@@ -61,11 +64,18 @@ class _SupplierDebtsSectionState extends State<SupplierDebtsSection> {
             TextField(
               controller: controller,
               keyboardType: TextInputType.number,
+              inputFormatters: const [GroupedAmountInputFormatter()],
               autofocus: true,
-              decoration: const InputDecoration(labelText: 'مبلغ پرداختی'),
+              decoration: InputDecoration(
+                labelText: 'مبلغ پرداختی',
+                suffixText: Currency.fromLabel(supplier.balanceFormatted).label,
+              ),
             ),
             const SizedBox(height: 12),
-            BankFeeField(controller: feeController),
+            BankFeeField(
+              controller: feeController,
+              currency: Currency.fromLabel(supplier.balanceFormatted),
+            ),
           ],
         ),
         actions: [
@@ -75,7 +85,7 @@ class _SupplierDebtsSectionState extends State<SupplierDebtsSection> {
           ),
           FilledButton(
             onPressed: () {
-              final value = double.tryParse(controller.text.trim());
+              final value = MoneyFormat.parseInput(controller.text);
 
               if (value == null || value <= 0) return;
 
@@ -90,8 +100,10 @@ class _SupplierDebtsSectionState extends State<SupplierDebtsSection> {
       ),
     );
 
-    controller.dispose();
-    feeController.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      controller.dispose();
+      feeController.dispose();
+    });
 
     if (result == null) return;
     final amount = result.amount;
