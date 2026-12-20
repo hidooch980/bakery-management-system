@@ -7,7 +7,10 @@ import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'package:flutter/services.dart' show MissingPluginException, PlatformException;
+
 import 'api_client.dart';
+import 'apk_download_manager.dart';
 import 'install_permission.dart';
 
 /// A release newer than the installed build — from this bakery's own server
@@ -68,14 +71,21 @@ class UpdateService {
       String? serverBaseUrl,
       Future<Directory> Function()? temporaryDirectory,
       Future<bool> Function()? canInstallPackages,
-      Future<OpenResult> Function(String path)? openApk})
+      Future<OpenResult> Function(String path)? openApk,
+      ApkDownloader? nativeDownloader,
+      Duration pollInterval = const Duration(milliseconds: 500)})
       : _dio = dio ??
             Dio(BaseOptions(connectTimeout: const Duration(seconds: 15))),
         _repo = repo ?? defaultRepo,
         _serverBaseUrl = serverBaseUrl,
         _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory,
         _canInstallPackages = canInstallPackages ?? InstallPermission.isGranted,
-        _openApk = openApk ?? _openWithInstaller;
+        _openApk = openApk ?? _openWithInstaller,
+        _nativeDownloader = nativeDownloader ??
+            (Platform.isAndroid && dio == null
+                ? const PlatformApkDownloader()
+                : null),
+        _pollInterval = pollInterval;
 
   /// Override with --dart-define=UPDATE_REPO=owner/name for a fork.
   static const defaultRepo = String.fromEnvironment(
@@ -88,6 +98,8 @@ class UpdateService {
   final Future<Directory> Function() _temporaryDirectory;
   final Future<bool> Function() _canInstallPackages;
   final Future<OpenResult> Function(String path) _openApk;
+  final ApkDownloader? _nativeDownloader;
+  final Duration _pollInterval;
   String? _downloadedPath;
 
   bool get hasDownloaded => _downloadedPath != null;
@@ -251,37 +263,35 @@ class UpdateService {
     void Function(double progress)? onProgress,
     CancelToken? cancelToken,
   }) async {
-    final dir = await _temporaryDirectory();
-    final file = File('${dir.path}/bakery-${update.version}.apk');
-    final reusable = await file.exists() &&
-        await verifyApk(file, expectedSize: update.sizeBytes) &&
-        await verifyChecksum(file, update.sha256);
-    if (!reusable) {
-      _downloadedPath = null;
-      if (await file.exists()) await file.delete();
+    final fileName = 'bakery-${update.version}.apk';
+    File? file;
+
+    // روی اندروید از DownloadManager سیستم‌عامل استفاده می‌کنیم تا با قفل شدن
+    // صفحه یا رفتن به پس‌زمینه، دانلود قطع نشود.
+    final native = _nativeDownloader;
+    if (native != null) {
       try {
-        await _dio.download(
-          update.downloadUrl,
-          file.path,
+        file = await _downloadViaSystemManager(
+          native,
+          update,
+          fileName,
+          onProgress: onProgress,
           cancelToken: cancelToken,
-          options: Options(
-              receiveTimeout: const Duration(seconds: 60),
-              sendTimeout: const Duration(seconds: 15)),
-          onReceiveProgress: (received, total) {
-            if (total > 0) {
-              onProgress?.call((received / total).clamp(0.0, 1.0).toDouble());
-            }
-          },
         );
-        if (!await verifyApk(file, expectedSize: update.sizeBytes) ||
-            !await verifyChecksum(file, update.sha256)) {
-          throw const UpdateIntegrityException();
-        }
-      } catch (_) {
-        if (await file.exists()) await file.delete();
-        rethrow;
+      } on MissingPluginException {
+        file = null;
+      } on PlatformException {
+        file = null;
       }
     }
+
+    file ??= await _downloadViaHttpResumable(
+      update,
+      fileName,
+      onProgress: onProgress,
+      cancelToken: cancelToken,
+    );
+
     _downloadedPath = file.path;
     onProgress?.call(1);
 
@@ -299,6 +309,172 @@ class UpdateService {
         permissionDenied: result.type == ResultType.permissionDenied,
       );
     }
+  }
+
+  Future<File> _downloadViaSystemManager(
+    ApkDownloader native,
+    AppUpdate update,
+    String fileName, {
+    void Function(double progress)? onProgress,
+    CancelToken? cancelToken,
+  }) async {
+    final dirPath = await native.getDownloadDir();
+    if (dirPath != null && dirPath.isNotEmpty) {
+      final cached = File('$dirPath/$fileName');
+      if (await cached.exists() &&
+          await verifyApk(cached, expectedSize: update.sizeBytes) &&
+          await verifyChecksum(cached, update.sha256)) {
+        return cached;
+      }
+    }
+
+    _downloadedPath = null;
+    final downloadId = await native.startOrAttach(
+      url: update.downloadUrl,
+      fileName: fileName,
+      title: 'به‌روزرسانی مدیریت نانوایی ${update.version}',
+    );
+
+    while (true) {
+      if (cancelToken?.isCancelled ?? false) {
+        // دانلود سیستمی را لغو نمی‌کنیم تا در پس‌زمینه کامل شود و در بازگشت
+        // بلافاصله آماده نصب باشد.
+        throw DioException.requestCancelled(
+          requestOptions: RequestOptions(path: update.downloadUrl),
+          reason: 'cancelled',
+        );
+      }
+
+      final snap = await native.query(downloadId);
+      final total = snap.bytesTotal > 0 ? snap.bytesTotal : update.sizeBytes;
+      if (total > 0 && snap.bytesDownloaded > 0) {
+        onProgress?.call(
+          (snap.bytesDownloaded / total).clamp(0.0, 0.99).toDouble(),
+        );
+      }
+
+      if (snap.status == ApkDownloadStatus.successful) {
+        final path = snap.filePath ??
+            (dirPath != null ? '$dirPath/$fileName' : null);
+        if (path == null) {
+          throw DioException.connectionError(
+            requestOptions: RequestOptions(path: update.downloadUrl),
+            reason: 'مسیر فایل دانلودشده مشخص نیست.',
+          );
+        }
+        final downloaded = File(path);
+        if (!await downloaded.exists() ||
+            !await verifyApk(downloaded, expectedSize: update.sizeBytes) ||
+            !await verifyChecksum(downloaded, update.sha256)) {
+          if (await downloaded.exists()) await downloaded.delete();
+          throw const UpdateIntegrityException();
+        }
+        return downloaded;
+      }
+
+      if (snap.status == ApkDownloadStatus.failed ||
+          snap.status == ApkDownloadStatus.missing) {
+        throw DioException.connectionError(
+          requestOptions: RequestOptions(path: update.downloadUrl),
+          reason: 'دانلود سیستمی کامل نشد (کد ${snap.reason}).',
+        );
+      }
+
+      await Future<void>.delayed(_pollInterval);
+    }
+  }
+
+  /// دانلود HTTP با قابلیت ادامه از نقطهٔ قطع‌شده (Range) و تلاش مجدد خودکار.
+  Future<File> _downloadViaHttpResumable(
+    AppUpdate update,
+    String fileName, {
+    void Function(double progress)? onProgress,
+    CancelToken? cancelToken,
+  }) async {
+    final dir = await _temporaryDirectory();
+    final file = File('${dir.path}/$fileName');
+    if (await file.exists() &&
+        await verifyApk(file, expectedSize: update.sizeBytes) &&
+        await verifyChecksum(file, update.sha256)) {
+      return file;
+    }
+
+    _downloadedPath = null;
+    if (await file.exists()) await file.delete();
+
+    final partFile = File('${file.path}.part');
+    const maxAttempts = 3;
+
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        final existingBytes =
+            await partFile.exists() ? await partFile.length() : 0;
+
+        if (existingBytes > 0 &&
+            update.sizeBytes > 0 &&
+            existingBytes >= update.sizeBytes) {
+          await partFile.rename(file.path);
+          break;
+        }
+
+        final response = await _dio.get<ResponseBody>(
+          update.downloadUrl,
+          cancelToken: cancelToken,
+          options: Options(
+            responseType: ResponseType.stream,
+            receiveTimeout: const Duration(seconds: 60),
+            sendTimeout: const Duration(seconds: 15),
+            headers: existingBytes > 0
+                ? {'Range': 'bytes=$existingBytes-'}
+                : null,
+            validateStatus: (s) => s == 200 || s == 206,
+          ),
+        );
+
+        final isPartial = response.statusCode == 206 && existingBytes > 0;
+        final offset = isPartial ? existingBytes : 0;
+        final contentLength =
+            int.tryParse(response.headers.value(Headers.contentLengthHeader) ?? '') ??
+                -1;
+        final total = contentLength > 0
+            ? offset + contentLength
+            : update.sizeBytes;
+
+        final sink = partFile.openWrite(
+          mode: isPartial ? FileMode.append : FileMode.write,
+        );
+        var received = offset;
+        try {
+          await for (final chunk in response.data!.stream) {
+            sink.add(chunk);
+            received += chunk.length;
+            if (total > 0) {
+              onProgress?.call((received / total).clamp(0.0, 1.0).toDouble());
+            }
+          }
+          await sink.flush();
+        } finally {
+          await sink.close();
+        }
+
+        await partFile.rename(file.path);
+        break;
+      } on DioException catch (e) {
+        if (CancelToken.isCancel(e) || attempt >= maxAttempts) {
+          rethrow;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 500 * attempt));
+      }
+    }
+
+    if (!await verifyApk(file, expectedSize: update.sizeBytes) ||
+        !await verifyChecksum(file, update.sha256)) {
+      if (await file.exists()) await file.delete();
+      if (await partFile.exists()) await partFile.delete();
+      throw const UpdateIntegrityException();
+    }
+
+    return file;
   }
 
   /// بررسی اندازه و امضای آغاز آرشیو؛ فایل ناقص یا HTML به نصب‌کننده نمی‌رود.

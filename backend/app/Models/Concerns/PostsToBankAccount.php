@@ -4,6 +4,7 @@ namespace App\Models\Concerns;
 
 use App\Models\BankAccount;
 use App\Models\BankTransaction;
+use App\Support\BankFeeRecorder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 
@@ -23,7 +24,10 @@ trait PostsToBankAccount
 
         // Deleting the record must take its money movement with it, or the
         // account balance keeps counting a payment that no longer exists.
-        static::deleted(fn (Model $model) => $model->clearBankTransactions());
+        static::deleted(function (Model $model) {
+            $model->clearBankTransactions();
+            BankFeeRecorder::deleteFor($model);
+        });
     }
 
     /** The account this record's money moved through, if any. */

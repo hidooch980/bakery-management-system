@@ -56,6 +56,14 @@ class ExpenseController extends Controller
             ...BankFeeRecorder::rules(),
         ]);
 
+        if ($data['category'] !== Expense::BANK_FEE) {
+            BankFeeRecorder::assertAllowed(
+                $data['bank_fee'] ?? null,
+                $this->accountFor($data),
+                paidInCash: (bool) ($data['paid_in_cash'] ?? false),
+            );
+        }
+
         try {
             $expense = $this->record($request, $data);
         } catch (DuplicateRecord $e) {
@@ -116,6 +124,7 @@ class ExpenseController extends Controller
                     $expense->bank_account_id,
                     $expense->spent_on,
                     'کارمزد بانکی — '.$expense->title,
+                    source: $expense,
                 );
             }
 

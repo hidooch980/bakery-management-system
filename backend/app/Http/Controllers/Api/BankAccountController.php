@@ -139,6 +139,8 @@ class BankAccountController extends Controller
 
         $from = BankAccount::find($data['from_account_id']);
         $to = BankAccount::find($data['to_account_id']);
+
+        BankFeeRecorder::assertAllowed($data['bank_fee'] ?? null, $from->id);
         $amount = Money::toToman($data['amount']);
         $on = Jalali::parseFlexible($data['occurred_on'] ?? null) ?? now();
 
@@ -204,6 +206,7 @@ class BankAccountController extends Controller
             'balance_formatted' => $account->balance_formatted,
             'is_overdrawn' => $account->is_overdrawn,
             'is_default' => $account->is_default,
+            'is_cash_box' => (bool) $account->is_cash_box,
             'is_active' => $account->is_active,
             'note' => $account->note,
         ];

@@ -118,6 +118,8 @@ const expenseCategories = <String, String>{
   'insurance': 'بیمه',
   'tax': 'مالیات و عوارض',
   'salary': 'حقوق کارکنان',
+  'bank_fee': 'کارمزد بانکی',
+  'owner_drawing': 'برداشت مالک',
   'other': 'سایر',
 };
 

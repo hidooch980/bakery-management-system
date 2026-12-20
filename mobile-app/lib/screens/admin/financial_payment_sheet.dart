@@ -36,6 +36,18 @@ class _FinancialPaymentSheetState extends State<FinancialPaymentSheet> {
   final _note = TextEditingController();
   int? _account;
   bool _saving = false;
+
+  bool get _isCashSelected {
+    if (_account == null) return false;
+    for (final a in widget.accounts) {
+      if (a.id == _account) return a.isCashBox;
+    }
+    return false;
+  }
+
+  Currency get _currency => widget.accounts.isEmpty
+      ? Currency.rial
+      : Currency.fromLabel(widget.accounts.first.balanceFormatted);
   @override
   void initState() {
     super.initState();
@@ -63,7 +75,7 @@ class _FinancialPaymentSheetState extends State<FinancialPaymentSheet> {
       'amount': MoneyFormat.parseInput(_amount.text)!,
       'paid_on': latinDigits(_date.text.trim()),
       'bank_account_id': _account,
-      if (BankFeeField.parse(_bankFee.text) != null)
+      if (!_isCashSelected && BankFeeField.parse(_bankFee.text) != null)
         'bank_fee': BankFeeField.parse(_bankFee.text),
       'note': _note.text.trim(),
     };
@@ -139,14 +151,19 @@ class _FinancialPaymentSheetState extends State<FinancialPaymentSheet> {
                             ],
                             onChanged: _saving
                                 ? null
-                                : (v) => setState(() => _account = v),
+                                : (v) => setState(() {
+                                      _account = v;
+                                      if (_isCashSelected) _bankFee.clear();
+                                    }),
                             validator: (v) => v == null
                                 ? 'حساب پرداخت را انتخاب کنید'
                                 : null),
-                        BankFeeField(
-                          controller: _bankFee,
-                          enabled: !_saving,
-                        ),
+                        if (!_isCashSelected)
+                          BankFeeField(
+                            controller: _bankFee,
+                            enabled: !_saving,
+                            currency: _currency,
+                          ),
                         TextFormField(
                             controller: _note,
                             enabled: !_saving,

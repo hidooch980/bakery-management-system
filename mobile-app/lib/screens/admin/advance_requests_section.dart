@@ -4,6 +4,7 @@ import '../../models/quota_and_advance.dart';
 import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/formatters.dart';
 import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
 import 'admin_home_screen.dart';
@@ -86,7 +87,12 @@ class _AdvanceRequestsSectionState extends State<AdvanceRequestsSection> {
                 ),
               ],
               const SizedBox(height: 14),
-              BankFeeField(controller: feeController),
+              BankFeeField(
+                controller: feeController,
+                currency: Currency.fromLabel(
+                  request.amountFormatted,
+                ),
+              ),
             ],
           ),
         ),

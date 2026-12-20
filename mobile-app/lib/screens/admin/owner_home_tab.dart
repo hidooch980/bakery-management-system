@@ -1280,10 +1280,11 @@ class _RequestRejectDialogState extends State<_RequestRejectDialog> {
       content: TextField(
         controller: _note,
         autofocus: true,
-        maxLength: 500,
+        maxLength: 300,
         decoration: const InputDecoration(
           labelText: 'دلیل رد',
-          hintText: 'یک جمله کوتاه برای کارمند',
+          hintText: 'یک جمله کوتاه برای کارمند (حداقل ۳ حرف)',
+          helperText: 'حداقل ۳ حرف وارد کنید',
         ),
         onChanged: (_) => setState(() {}),
       ),
@@ -1293,7 +1294,7 @@ class _RequestRejectDialogState extends State<_RequestRejectDialog> {
           child: const Text('انصراف'),
         ),
         FilledButton(
-          onPressed: _note.text.trim().isEmpty
+          onPressed: _note.text.trim().length < 3
               ? null
               : () => Navigator.pop(context, _note.text.trim()),
           child: const Text('ثبت رد'),

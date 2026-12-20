@@ -613,6 +613,18 @@ class _PaySheetState extends State<_PaySheet> {
 
   int? _accountId;
 
+  bool get _canChargeBankFee {
+    if (_accountId == null) return false;
+    for (final a in widget.accounts) {
+      if (a.id == _accountId) return !a.isCashBox;
+    }
+    return true;
+  }
+
+  Currency get _currency => widget.accounts.isNotEmpty
+      ? Currency.fromLabel(widget.accounts.first.balanceFormatted)
+      : Currency.fromLabel(widget.person.advanceOutstandingFormatted);
+
   @override
   void initState() {
     super.initState();
@@ -720,9 +732,9 @@ class _PaySheetState extends State<_PaySheet> {
                   controller: _deduction,
                   label: 'تنبیهی و کسورات',
                   onChanged: _refresh),
-              if (_accountId != null) ...[
+              if (_canChargeBankFee) ...[
                 const SizedBox(height: 12),
-                BankFeeField(controller: _bankFee),
+                BankFeeField(controller: _bankFee, currency: _currency),
               ],
               if (widget.person.owesAdvance)
                 CheckboxListTile(
@@ -783,7 +795,10 @@ class _PaySheetState extends State<_PaySheet> {
                       ChoiceChip(
                         selected: _accountId == account.id,
                         onSelected: (_) =>
-                            setState(() => _accountId = account.id),
+                            setState(() {
+                              _accountId = account.id;
+                              if (!_canChargeBankFee) _bankFee.clear();
+                            }),
                         label: Text(
                             '${account.title}  ${account.balanceFormatted}'),
                       ),
@@ -887,7 +902,7 @@ class _PaySheetState extends State<_PaySheet> {
                           note: _note.text.trim().isEmpty
                               ? null
                               : _note.text.trim(),
-                          bankFee: _accountId == null
+                          bankFee: !_canChargeBankFee
                               ? null
                               : BankFeeField.parse(_bankFee.text),
                         )),
@@ -985,6 +1000,18 @@ class _HandOverSheetState extends State<_HandOverSheet> {
   int _accountId = _fromTill;
   final _bankFee = TextEditingController();
 
+  bool get _canChargeBankFee {
+    if (_accountId == _fromTill) return false;
+    for (final a in widget.accounts) {
+      if (a.id == _accountId) return !a.isCashBox;
+    }
+    return true;
+  }
+
+  Currency get _currency => widget.accounts.isNotEmpty
+      ? Currency.fromLabel(widget.accounts.first.balanceFormatted)
+      : Currency.fromLabel(widget.slip.netAmountFormatted);
+
   @override
   void dispose() {
     _bankFee.dispose();
@@ -1031,17 +1058,20 @@ class _HandOverSheetState extends State<_HandOverSheet> {
                     child: Text(account.title),
                   ),
               ],
-              onChanged: (v) => setState(() => _accountId = v ?? _fromTill),
+              onChanged: (v) => setState(() {
+                _accountId = v ?? _fromTill;
+                if (!_canChargeBankFee) _bankFee.clear();
+              }),
             ),
-          if (_accountId != _fromTill) ...[
+          if (_canChargeBankFee) ...[
             const SizedBox(height: 12),
-            BankFeeField(controller: _bankFee),
+            BankFeeField(controller: _bankFee, currency: _currency),
           ],
           const SizedBox(height: 12),
           FilledButton(
             onPressed: () => Navigator.pop(context, (
               accountId: _accountId == _fromTill ? null : _accountId,
-              bankFee: _accountId == _fromTill
+              bankFee: !_canChargeBankFee
                   ? null
                   : BankFeeField.parse(_bankFee.text),
             )),

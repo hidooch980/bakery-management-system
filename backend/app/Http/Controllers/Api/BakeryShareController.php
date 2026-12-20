@@ -117,6 +117,12 @@ class BakeryShareController extends Controller
             );
         }
 
+        BankFeeRecorder::assertAllowed(
+            $data['bank_fee'] ?? null,
+            isset($data['bank_account_id']) ? (int) $data['bank_account_id'] : null,
+            requireExplicitAccount: true,
+        );
+
         $amount = isset($data['amount'])
             ? Money::toToman($data['amount'])
             : $share->profitShare($from, $to);
@@ -141,6 +147,7 @@ class BakeryShareController extends Controller
                 $settlement->bank_account_id,
                 $settlement->paid_on,
                 trim('کارمزد بانکی — تسویه شریک '.($share->name ?? '')),
+                source: $settlement,
             );
 
             return $settlement;

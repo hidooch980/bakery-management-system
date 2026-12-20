@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../services/apk_download_manager.dart';
 import '../../services/install_permission.dart';
 import '../../services/update_service.dart';
 import '../../widgets/common.dart';
@@ -40,6 +41,7 @@ class _UpdateScreenState extends State<UpdateScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    PlatformApkDownloader.setKeepScreenOn(false);
     if (_downloading) _cancelToken.cancel();
     super.dispose();
   }
@@ -95,6 +97,7 @@ class _UpdateScreenState extends State<UpdateScreen>
       _downloading = true;
       _progress = 0;
     });
+    PlatformApkDownloader.setKeepScreenOn(true);
 
     try {
       await _service.downloadAndInstall(
@@ -130,6 +133,7 @@ class _UpdateScreenState extends State<UpdateScreen>
       if (!mounted) return;
       showMessage(context, 'آماده‌سازی نصب انجام نشد: $e', isError: true);
     } finally {
+      PlatformApkDownloader.setKeepScreenOn(false);
       if (mounted) setState(() => _downloading = false);
     }
   }

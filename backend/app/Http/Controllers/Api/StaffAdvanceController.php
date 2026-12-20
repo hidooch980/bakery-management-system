@@ -128,6 +128,11 @@ class StaffAdvanceController extends Controller
             ]);
         }
 
+        BankFeeRecorder::assertAllowed(
+            $data['bank_fee'] ?? null,
+            isset($data['bank_account_id']) ? (int) $data['bank_account_id'] : null,
+        );
+
         $advance = DB::transaction(function () use ($data, $request, $paidOn) {
             $advance = StaffAdvance::create([
                 'user_id' => $data['user_id'],
@@ -145,6 +150,7 @@ class StaffAdvanceController extends Controller
                 $advance->bank_account_id,
                 $advance->paid_on,
                 trim('کارمزد بانکی — مساعده '.($advance->user?->name ?? '')),
+                source: $advance,
             );
 
             return $advance;

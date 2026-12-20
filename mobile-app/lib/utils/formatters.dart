@@ -188,6 +188,14 @@ enum Currency {
         (c) => c.apiValue == value,
         orElse: () => Currency.toman,
       );
+
+  /// تشخیص واحد پول از متن فارسی نمایش‌داده‌شده (مثلاً «ریال» یا «تومان»).
+  static Currency fromLabel(String? text, {Currency fallback = Currency.rial}) {
+    if (text == null || text.isEmpty) return fallback;
+    if (text.contains('تومان')) return Currency.toman;
+    if (text.contains('ریال')) return Currency.rial;
+    return fallback;
+  }
 }
 
 class MoneyFormat {

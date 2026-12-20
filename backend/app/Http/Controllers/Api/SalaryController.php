@@ -90,7 +90,16 @@ class SalaryController extends Controller
             return $this->error('برای این کارمند در این دوره قبلاً حقوق ثبت شده است.', 409);
         }
 
-        $payment = DB::transaction(function () use ($data, $periodStart, $request) {
+        $paidOn = Jalali::parseFlexible($data['paid_on'] ?? null);
+        BankFeeRecorder::assertAllowed(
+            $data['bank_fee'] ?? null,
+            isset($data['bank_account_id']) ? (int) $data['bank_account_id'] : null,
+            forbiddenReason: $paidOn === null
+                ? 'برای فیش حقوقی پرداخت‌نشده، کارمزد بانکی قابل ثبت نیست.'
+                : null,
+        );
+
+        $payment = DB::transaction(function () use ($data, $periodStart, $paidOn, $request) {
             $payment = SalaryPayment::create([
                 'user_id' => $data['user_id'],
                 'period_start' => $periodStart,
@@ -98,7 +107,7 @@ class SalaryController extends Controller
                 'base_amount' => Money::toToman($data['base_amount']),
                 'bonus' => Money::toToman($data['bonus'] ?? 0),
                 'deduction' => Money::toToman($data['deduction'] ?? 0),
-                'paid_on' => Jalali::parseFlexible($data['paid_on'] ?? null),
+                'paid_on' => $paidOn,
                 'bank_account_id' => $data['bank_account_id'] ?? null,
                 'note' => $data['note'] ?? null,
                 'recover_advances' => $data['recover_advances'] ?? true,
@@ -115,6 +124,7 @@ class SalaryController extends Controller
                 $payment->bank_account_id,
                 $payment->paid_on ?? now(),
                 trim('کارمزد بانکی — حقوق '.($payment->user?->name ?? '')),
+                source: $payment,
             );
 
             return $payment;
@@ -182,6 +192,11 @@ class SalaryController extends Controller
             ...BankFeeRecorder::rules(),
         ]);
 
+        $payAccountId = array_key_exists('bank_account_id', $data)
+            ? ($data['bank_account_id'] !== null ? (int) $data['bank_account_id'] : null)
+            : $salary->bank_account_id;
+        BankFeeRecorder::assertAllowed($data['bank_fee'] ?? null, $payAccountId);
+
         // پرداخت فیش و کارمزد بانکی هر دو در یک تراکنش ثبت می‌شوند.
         DB::transaction(function () use ($salary, $data, $request) {
             $salary->update([
@@ -197,6 +212,7 @@ class SalaryController extends Controller
                 $salary->bank_account_id,
                 $salary->paid_on ?? now(),
                 trim('کارمزد بانکی — حقوق '.($salary->user?->name ?? '')),
+                source: $salary,
             );
         });
 
