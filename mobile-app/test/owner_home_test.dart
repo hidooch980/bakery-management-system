@@ -251,18 +251,17 @@ void main() {
     expect(find.byWidgetPredicate((w) => w is ButtonStyleButton), findsNothing);
   });
 
-  testWidgets('نوار پایین مدیر چهار تب است (خانه، مالی، انبار، کارکنان)',
+  testWidgets('نوار پایین مدیر پنج تب است (خانه، خلاصه، مالی، انبار، کارکنان)',
       (tester) async {
     await _app(tester, _Api(_payload()));
     expect(find.text('خانه مدیر'), findsOneWidget);
-    for (final label in ['خانه', 'مالی', 'انبار', 'کارکنان']) {
+    for (final label in ['خانه', 'خلاصه', 'مالی', 'انبار', 'کارکنان']) {
       expect(
           find.byTooltip(label).evaluate().isNotEmpty ||
               find.text(label).evaluate().isNotEmpty,
           isTrue,
           reason: label);
     }
-    expect(find.text('خلاصه'), findsNothing);
     expect(find.text('گزارش'), findsNothing);
     expect(find.text('از آرد تا نان'), findsOneWidget);
   });
