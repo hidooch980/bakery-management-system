@@ -10,6 +10,7 @@ import 'admin_finance_tab.dart';
 import 'admin_today_tab.dart';
 import 'owner_home_tab.dart';
 import 'bank_sms/bank_sms_pages.dart';
+import 'admin_overview_tab.dart';
 import 'admin_staff_tab.dart';
 import 'admin_warehouse_tab.dart';
 import '../../theme/app_theme.dart';
@@ -78,11 +79,19 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
           // پاسخ «دفتر سالم است؟» از دکمهٔ بالای صفحه باز می‌شود.
           HomeTab(
             label: 'خانه',
-            destination: 'overview',
             title: 'خانه مدیر',
             icon: Icons.home_outlined,
             selectedIcon: Icons.home_rounded,
             builder: (_) => OwnerHomeTab(api: widget.api, bakery: _bakery),
+          ),
+          // «خلاصه امروز» دوباره کنار «خانه»، بدون «ثبت سریع» تکراری.
+          HomeTab(
+            label: 'خلاصه',
+            destination: 'overview',
+            title: 'خلاصه امروز',
+            icon: Icons.dashboard_outlined,
+            selectedIcon: Icons.dashboard_rounded,
+            builder: (_) => AdminOverviewTab(api: widget.api, bakery: _bakery),
           ),
           HomeTab(
             label: 'مالی',
