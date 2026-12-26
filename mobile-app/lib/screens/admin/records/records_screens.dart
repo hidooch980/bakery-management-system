@@ -32,6 +32,101 @@ IconData recordIcon(String? name) => switch (name) {
       _ => Icons.edit_note_rounded,
     };
 
+/// عادی‌سازی متن و ارقام فارسی/عربی برای جستجوی سریع و بی‌خطا در سوابق.
+String normalizeRecordSearch(String value) => latinDigits(value)
+    .toLowerCase()
+    .replaceAll('ي', 'ی')
+    .replaceAll('ك', 'ک')
+    .replaceAll('ة', 'ه')
+    .replaceAll('\u200c', ' ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
+String _compactSearch(String value) => normalizeRecordSearch(value)
+    .replaceAll(',', '')
+    .replaceAll('٬', '')
+    .replaceAll('،', '')
+    .replaceAll(' ', '');
+
+/// بررسی تطابق یک رکورد با عبارت جستجو (نام، توضیح، دسته، تاریخ شمسی یا مبلغ).
+bool recordMatchesQuery(Map<String, dynamic> item, String query) {
+  final normalizedQuery = normalizeRecordSearch(query);
+  if (normalizedQuery.isEmpty) return true;
+  final compactQuery = _compactSearch(query);
+
+  final fields = <Object?>[
+    item['title'],
+    item['subtitle'],
+    item['date'],
+    item['amount'],
+    item['category'],
+    item['category_label'],
+    item['note'],
+    item['description'],
+    item['person'],
+    item['user_name'],
+    item['seller_name'],
+    item['customer_name'],
+    item['supplier_name'],
+  ];
+
+  final combined = fields
+      .where((f) => f != null && '$f'.trim().isNotEmpty)
+      .map((f) => '$f')
+      .join(' ');
+
+  if (normalizeRecordSearch(combined).contains(normalizedQuery)) return true;
+  if (compactQuery.isNotEmpty &&
+      _compactSearch(combined).contains(compactQuery)) {
+    return true;
+  }
+  return false;
+}
+
+class _RecordSearchField extends StatelessWidget {
+  const _RecordSearchField({
+    required this.fieldKey,
+    required this.clearKey,
+    required this.controller,
+    required this.hintText,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  final Key fieldKey;
+  final Key clearKey;
+  final TextEditingController controller;
+  final String hintText;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      key: fieldKey,
+      controller: controller,
+      onChanged: onChanged,
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: hintText,
+        prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: controller.text.isEmpty
+            ? null
+            : IconButton(
+                key: clearKey,
+                tooltip: 'پاک کردن جستجو',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: onClear,
+              ),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      ),
+    );
+  }
+}
+
 /// «ویرایش سوابق»: همهٔ بخش‌هایی که مدیر می‌تواند اصلاح یا حذف کند.
 class RecordsHubScreen extends StatefulWidget {
   const RecordsHubScreen({super.key, required this.api});
@@ -44,6 +139,14 @@ class RecordsHubScreen extends StatefulWidget {
 
 class _RecordsHubScreenState extends State<RecordsHubScreen> {
   late Future<Map<String, dynamic>> _hub = widget.api.recordsHub();
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -69,35 +172,73 @@ class _RecordsHubScreenState extends State<RecordsHubScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           final groups = rowList(snap.data!['groups']);
+          final normalizedQuery = normalizeRecordSearch(_query);
+          final filteredGroups = <({String label, List<Map<String, dynamic>> types})>[];
+          for (final g in groups) {
+            final groupLabel = '${g['label'] ?? ''}';
+            final allTypes = rowList(g['types']);
+            if (normalizedQuery.isEmpty ||
+                normalizeRecordSearch(groupLabel).contains(normalizedQuery)) {
+              filteredGroups.add((label: groupLabel, types: allTypes));
+            } else {
+              final matching = allTypes
+                  .where((t) => normalizeRecordSearch('${t['label'] ?? ''}')
+                      .contains(normalizedQuery))
+                  .toList();
+              if (matching.isNotEmpty) {
+                filteredGroups.add((label: groupLabel, types: matching));
+              }
+            }
+          }
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
               const Padding(
-                padding: EdgeInsets.only(bottom: 14),
+                padding: EdgeInsets.only(bottom: 12),
                 child: Text(
                     'هر ویرایش و حذف دلیل می‌خواهد و پیش از ذخیره، قبل و بعد و اثرش را می‌بینید.'),
               ),
-              for (final g in groups) ...[
-                AdminSection(
-                  title: '${g['label']}',
-                  icon: Icons.folder_open_rounded,
-                  children: [
-                    for (final t in rowList(g['types']))
-                      AdminRow(
-                        label: '${t['label']}',
-                        value: '',
-                        icon: recordIcon(t['icon'] as String?),
-                        onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                                builder: (_) => RecordListScreen(
-                                    api: widget.api,
-                                    type: '${t['key']}',
-                                    title: '${t['label']}'))),
-                      ),
-                  ],
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: _RecordSearchField(
+                  fieldKey: const Key('records-hub-search'),
+                  clearKey: const Key('records-hub-search-clear'),
+                  controller: _search,
+                  hintText: 'جستجوی بخش (فروش، هزینه، خرید...)',
+                  onChanged: (v) => setState(() => _query = v),
+                  onClear: () {
+                    _search.clear();
+                    setState(() => _query = '');
+                  },
                 ),
-                const SizedBox(height: 18),
-              ],
+              ),
+              if (filteredGroups.isEmpty)
+                const EmptyState(
+                  icon: Icons.search_off_rounded,
+                  title: 'بخشی با این جستجو پیدا نشد.',
+                )
+              else
+                for (final g in filteredGroups) ...[
+                  AdminSection(
+                    title: g.label,
+                    icon: Icons.folder_open_rounded,
+                    children: [
+                      for (final t in g.types)
+                        AdminRow(
+                          label: '${t['label']}',
+                          value: '',
+                          icon: recordIcon(t['icon'] as String?),
+                          onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                  builder: (_) => RecordListScreen(
+                                      api: widget.api,
+                                      type: '${t['key']}',
+                                      title: '${t['label']}'))),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                ],
             ],
           );
         },
@@ -128,6 +269,18 @@ class _RecordListScreenState extends State<RecordListScreen> {
   Map<String, dynamic> _type = {};
   int _page = 1;
   bool _hasMore = false;
+  final _search = TextEditingController();
+  String _query = '';
+
+  List<Map<String, dynamic>> get _filteredItems => _query.trim().isEmpty
+      ? _items
+      : _items.where((item) => recordMatchesQuery(item, _query)).toList();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   String get _monthValue =>
       '${_month.year}/${_month.month.toString().padLeft(2, '0')}';
@@ -238,6 +391,20 @@ class _RecordListScreenState extends State<RecordListScreen> {
                   onPressed: () => _shiftMonth(1)),
             ]),
           ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+          child: _RecordSearchField(
+            fieldKey: const Key('record-list-search'),
+            clearKey: const Key('record-list-search-clear'),
+            controller: _search,
+            hintText: 'جستجو بر اساس نام، توضیح، تاریخ یا مبلغ...',
+            onChanged: (v) => setState(() => _query = v),
+            onClear: () {
+              _search.clear();
+              setState(() => _query = '');
+            },
+          ),
+        ),
         Expanded(child: _body()),
       ]),
     );
@@ -254,18 +421,24 @@ class _RecordListScreenState extends State<RecordListScreen> {
       return const EmptyState(
           icon: Icons.inbox_outlined, title: 'در این بازه رکوردی نیست.');
     }
+    final visible = _filteredItems;
+    if (visible.isEmpty) {
+      return const EmptyState(
+          icon: Icons.search_off_rounded,
+          title: 'موردی با این جستجو پیدا نشد.');
+    }
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
-        itemCount: _items.length + (_hasMore ? 1 : 0),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 32),
+        itemCount: visible.length + (_hasMore ? 1 : 0),
         itemBuilder: (context, i) {
-          if (i == _items.length) {
+          if (i == visible.length) {
             return TextButton(
                 onPressed: _loading ? null : () => _load(more: true),
                 child: const Text('بیشتر'));
           }
-          return _row(_items[i]);
+          return _row(visible[i]);
         },
       ),
     );

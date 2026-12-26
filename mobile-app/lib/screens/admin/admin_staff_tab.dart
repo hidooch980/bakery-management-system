@@ -5,15 +5,9 @@ import '../../utils/formatters.dart';
 import '../../utils/json.dart';
 import '../../widgets/common.dart';
 import '../../widgets/admin_detail_group.dart';
-import 'advance_requests_section.dart';
-import 'penalty_requests_section.dart';
 import 'reports/report_links.dart';
-import 'seller_page_screen.dart';
 import 'seller_warning_rules_section.dart';
-import 'lateness_report_section.dart';
-import 'salary_requests_section.dart';
 import 'payroll_section.dart';
-import 'staff_report_section.dart';
 import 'staff_yield_section.dart';
 import 'staff_account_screen.dart';
 
@@ -127,16 +121,6 @@ class _AdminStaffTabState extends State<AdminStaffTab> {
                   }),
               const SizedBox(height: 12),
               AdminDetailGroup(
-                  title: 'درخواست‌های پرداخت',
-                  subtitle: 'علی‌الحساب و حقوق در انتظار بررسی',
-                  icon: Icons.pending_actions,
-                  builder: (_) => Column(children: [
-                        AdvanceRequestsSection(api: widget.api),
-                        PenaltyRequestsSection(api: widget.api),
-                        const SizedBox(height: 16),
-                        SalaryRequestsSection(api: widget.api)
-                      ])),
-              AdminDetailGroup(
                   title: 'قوانین اخطار فروشنده',
                   subtitle: 'اخطار خودکار با تأیید مدیر — از جمله ضوابط نانینو',
                   icon: Icons.rule_rounded,
@@ -147,15 +131,6 @@ class _AdminStaffTabState extends State<AdminStaffTab> {
                   icon: Icons.how_to_reg,
                   builder: (_) => _TodayAttendance(
                       key: ValueKey(_generation), api: widget.api)),
-              AdminDetailGroup(
-                  title: 'گزارش حضور و تأخیر',
-                  subtitle: 'عملکرد ماهانه و ریز تأخیرها',
-                  icon: Icons.schedule,
-                  builder: (_) => Column(children: [
-                        StaffReportSection(api: widget.api),
-                        const SizedBox(height: 16),
-                        LatenessReportSection(api: widget.api)
-                      ])),
               AdminDetailGroup(
                   title: 'بازده کارکنان',
                   subtitle: 'گزارش تولید در ۳۰ روز اخیر',
@@ -170,13 +145,6 @@ class _AdminStaffTabState extends State<AdminStaffTab> {
                 api: widget.api,
                 title: 'گزارش‌های کارکنان و فروشندگان',
                 items: [
-                  ReportLinkItem(
-                    tileKey: const ValueKey('report-seller-page'),
-                    title: 'فروشنده',
-                    subtitle: 'مانده، کسری و روزهای اخیر هر فروشنده',
-                    icon: Icons.person_pin_rounded,
-                    pageBuilder: (_) => SellerPageScreen(api: widget.api),
-                  ),
                   const ReportLinkItem(
                     reportKey: 'sellers',
                     title: 'گزارش فروشندگان',

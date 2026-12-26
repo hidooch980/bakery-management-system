@@ -21,6 +21,7 @@ import 'follow_ups_section.dart';
 import 'income_expense_chart.dart';
 import 'production_report_section.dart';
 import 'profit_and_loss_section.dart';
+import 'monthly_partner_summary_sheet.dart';
 import 'share_split_section.dart';
 import 'sales_breakdown_section.dart';
 import 'seller_debts_section.dart';
@@ -338,17 +339,38 @@ class _AdminFinanceTabState extends State<AdminFinanceTab> {
                       ])),
               AdminDetailGroup(
                   title: 'سود و سهم شرکا',
-                  subtitle: 'صورت سود و زیان و پرداخت سهم',
+                  subtitle: 'صورت سود و زیان، پرداخت سهم و خروجی ماه',
                   icon: Icons.pie_chart_outline,
                   builder: (_) {
                     final range = _reportRange();
-                    return Column(children: [
-                      ProfitAndLossSection(
-                          api: widget.api, from: range.from, to: range.to),
-                      const SizedBox(height: 16),
-                      ShareSplitSection(
-                          api: widget.api, from: range.from, to: range.to)
-                    ]);
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        OutlinedButton.icon(
+                          key: const Key('monthly-partner-summary-btn'),
+                          onPressed: () => showMonthlyPartnerSummarySheet(
+                            context,
+                            api: widget.api,
+                            from: range.from,
+                            to: range.to,
+                            bakeryName: widget.bakery?.name,
+                            periodLabel: _range == _Range.custom &&
+                                    _customFrom != null
+                                ? '${JalaliFormat.date(_customFrom)} تا ${JalaliFormat.date(_customTo)}'
+                                : _range.label,
+                            initialReport: snapshot.data,
+                          ),
+                          icon: const Icon(Icons.summarize_outlined),
+                          label: const Text('خروجی خلاصهٔ ماه'),
+                        ),
+                        const SizedBox(height: 12),
+                        ProfitAndLossSection(
+                            api: widget.api, from: range.from, to: range.to),
+                        const SizedBox(height: 16),
+                        ShareSplitSection(
+                            api: widget.api, from: range.from, to: range.to),
+                      ],
+                    );
                   }),
               AdminDetailGroup(
                   title: 'تراز مالی',
@@ -372,24 +394,6 @@ class _AdminFinanceTabState extends State<AdminFinanceTab> {
                     subtitle: 'بانک، صندوق، وام و بدهی‌ها امروز و پیش‌بینی نقدینگی',
                     icon: Icons.account_balance_rounded,
                     ignoresPeriod: true,
-                  ),
-                  ReportLinkItem(
-                    reportKey: 'summary',
-                    title: 'خلاصهٔ دوره',
-                    subtitle: 'درآمد، هزینه، سود، فروش، آرد و بازده با مقایسه با دورهٔ قبل',
-                    icon: Icons.insights_rounded,
-                  ),
-                  ReportLinkItem(
-                    reportKey: 'income',
-                    title: 'گزارش درآمد',
-                    subtitle: 'از کجا پول آمد: نان به نوع پرداخت، آرد و درآمد متفرقه',
-                    icon: Icons.trending_up_rounded,
-                  ),
-                  ReportLinkItem(
-                    reportKey: 'expenses',
-                    title: 'گزارش هزینه‌ها',
-                    subtitle: 'هزینه به دسته و بازه؛ برداشت مالک جدا از هزینهٔ نانوایی',
-                    icon: Icons.receipt_long_rounded,
                   ),
                 ],
               ),
