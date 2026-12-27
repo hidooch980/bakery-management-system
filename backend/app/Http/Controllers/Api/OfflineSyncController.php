@@ -40,6 +40,7 @@ class OfflineSyncController extends Controller
             'items.*.type' => ['required', 'string', 'max:30'],
             'items.*.payload' => ['required', 'array'],
             'items.*.created_at' => ['nullable', 'date'],
+            'items.*.client_created_at' => ['nullable', 'date'],
         ], [
             'items.required' => 'فهرست موارد همگام‌سازی لازم است.',
         ]);
@@ -139,7 +140,7 @@ class OfflineSyncController extends Controller
                 'status' => $status,
                 'result_id' => $resultId,
                 'message' => $message,
-                'client_created_at' => $item['created_at'] ?? null,
+                'client_created_at' => $item['created_at'] ?? $item['client_created_at'] ?? null,
             ]);
         }
 

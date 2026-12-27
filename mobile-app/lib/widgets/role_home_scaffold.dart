@@ -208,6 +208,9 @@ class _RoleHomeScaffoldState extends State<RoleHomeScaffold> {
   @override
   void didUpdateWidget(RoleHomeScaffold oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialTab != widget.initialTab && widget.tabs.isNotEmpty) {
+      _tab = widget.initialTab.clamp(0, widget.tabs.length - 1);
+    }
 
     // A role that gains or loses a page — a permission arriving, a section
     // hiding itself — must not be left pointing past the end of the list.

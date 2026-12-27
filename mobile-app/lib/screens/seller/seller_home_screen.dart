@@ -19,7 +19,7 @@ import '../../widgets/attendance_card.dart';
 import '../../widgets/pay_card.dart';
 import '../../widgets/pos_device_report_card.dart';
 import '../../widgets/quick_sale_card.dart';
-import '../shared/requests_screen.dart';
+import '../shared/phone_orders_screen.dart';
 import '../../widgets/seller_account_card.dart';
 import '../../widgets/seller_ask.dart';
 import '../../widgets/seller_collections_card.dart';
@@ -366,9 +366,9 @@ class _SellerHomeScreenState extends State<SellerHomeScreen> {
         alignment: AlignmentDirectional.centerStart,
         child: TextButton.icon(
           onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => PhoneOrderScreen(api: widget.api))),
+              builder: (_) => PhoneOrdersScreen(api: widget.api))),
           icon: const Icon(Icons.phone_in_talk_outlined, size: IconSize.button),
-          label: const Text('سفارش تلفنی'),
+          label: const Text('سفارش‌های تلفنی'),
         ),
       ),
       const SizedBox(height: 10),

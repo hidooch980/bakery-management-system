@@ -9,6 +9,24 @@ import 'offline_queue.dart';
 /// همان نام (uuid) برسند و دوبار ثبت نشوند. بقیهٔ نوشتن‌ها (خمیر، هزینه،
 /// حضور…) مسیر مستقیم خودشان را می‌روند و دست نخورده‌اند.
 
+/// حداکثر تعداد موارد در هر درخواست /offline/sync (هم‌تراز با سقف ۲۰۰ سرور).
+const int maxOfflineSyncBatchSize = 200;
+
+/// تقسیم یک فهرست همگام‌سازی به دسته‌های حداکثر [maxSize] تایی به همان ترتیب.
+List<List<T>> chunkSyncBatch<T>(
+  List<T> items, {
+  int maxSize = maxOfflineSyncBatchSize,
+}) {
+  assert(maxSize > 0);
+  if (items.isEmpty) return const [];
+  final chunks = <List<T>>[];
+  for (var i = 0; i < items.length; i += maxSize) {
+    final end = (i + maxSize) > items.length ? items.length : i + maxSize;
+    chunks.add(items.sublist(i, end));
+  }
+  return chunks;
+}
+
 /// مسیر صف → نوع قرارداد؛ null یعنی این مورد دسته‌ای فرستاده نمی‌شود.
 String? syncTypeForPath(String path) => switch (path) {
       '/sales' => 'sale',
@@ -30,6 +48,7 @@ Map<String, dynamic> syncItemJson(QueuedRequest item) {
       'payload': (item.body['payload'] as Map?)?.cast<String, dynamic>() ??
           const <String, dynamic>{},
       'created_at': item.createdAt.toIso8601String(),
+      'client_created_at': item.createdAt.toIso8601String(),
     };
   }
   return {
@@ -37,6 +56,7 @@ Map<String, dynamic> syncItemJson(QueuedRequest item) {
     'type': syncTypeForPath(item.path),
     'payload': item.body,
     'created_at': item.createdAt.toIso8601String(),
+    'client_created_at': item.createdAt.toIso8601String(),
   };
 }
 

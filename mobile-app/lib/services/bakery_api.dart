@@ -2776,4 +2776,162 @@ class BakeryApi {
     final body = await _client.post('/power-outages/refresh');
     return PowerOutageRefreshResult.fromJson(body);
   }
+
+  // --------------------------------------------------- بودجه، جستجو و ابزارهای مالی ۵٫۵۶
+
+  /// دریافت وضعیت بودجهٔ ماه جاری (کل ماه و دسته‌بندی‌ها).
+  Future<MonthlyBudgetStatus> financeBudget() async {
+    final body = await _client.getCached('/finance/budget');
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return MonthlyBudgetStatus.fromJson(data);
+  }
+
+  /// ثبت یا به‌روزرسانی بودجهٔ ماهانه (مبلغ در واحد نمایشی مغازه ارسال می‌شود).
+  Future<MonthlyBudgetStatus> saveFinanceBudget({
+    required double amount,
+    String? category,
+    String? monthStart,
+  }) async {
+    final body = await _client.post('/finance/budget', {
+      'amount': amount,
+      if (category != null && category.isNotEmpty) 'category': category,
+      if (monthStart != null && monthStart.isNotEmpty)
+        'month_start': monthStart,
+    });
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final status =
+        (data['status'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return MonthlyBudgetStatus.fromJson(status);
+  }
+
+  /// جستجو در هزینه‌ها، درآمدها و فروش‌ها.
+  Future<List<FinanceSearchRow>> financeSearch({
+    String? query,
+    String? type,
+    double? minAmount,
+    double? maxAmount,
+    String? from,
+    String? to,
+  }) async {
+    final body = await _client.getCached('/finance/search', query: {
+      if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
+      if (type != null && type.isNotEmpty) 'type': type,
+      if (minAmount != null) 'min_amount': minAmount,
+      if (maxAmount != null) 'max_amount': maxAmount,
+      if (from != null && from.isNotEmpty) 'from': from,
+      if (to != null && to.isNotEmpty) 'to': to,
+    });
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final raw = (data['rows'] as List?) ?? const [];
+    return [
+      for (final row in raw)
+        if (row is Map)
+          FinanceSearchRow.fromJson(row.cast<String, dynamic>()),
+    ];
+  }
+
+  /// مقایسهٔ ۶ ماه اخیر و شیفت صبح در برابر عصر.
+  Future<FinanceCompareData> financeCompare() async {
+    final body = await _client.getCached('/finance/compare');
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return FinanceCompareData.fromJson(data);
+  }
+
+  /// دریافت خروجی CSV مالی به صورت بایت UTF-8 (همراه با BOM فارسی).
+  Future<List<int>> financeExportCsv({String? from, String? to}) =>
+      _client.getBytes('/finance/export.csv', query: {
+        if (from != null && from.isNotEmpty) 'from': from,
+        if (to != null && to.isNotEmpty) 'to': to,
+      });
+
+  /// وضعیت کلید کارت‌به‌کارت (ثبت خودکار پیامک بانکی).
+  Future<({bool enabled, String note})> cardToCardStatus() async {
+    final body = await _client.getCached('/finance/card-to-card');
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return (
+      enabled: data['enabled'] == true,
+      note: (data['note'] ?? '').toString(),
+    );
+  }
+
+  /// روشن یا خاموش کردن کارت‌به‌کارت.
+  Future<({bool enabled, String message})> setCardToCard(bool enabled) async {
+    final body = await _client.put('/finance/card-to-card', {
+      'enabled': enabled,
+    });
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return (
+      enabled: data['enabled'] == true,
+      message: (body['message'] ?? '').toString(),
+    );
+  }
+
+  /// تست بازیابی تازه‌ترین پشتیبان بدون دست‌زدن به پایگاه زنده.
+  Future<BackupRestoreTestResult> restoreTestBackup() async {
+    final body = await _client.post('/backups/restore-test', const {});
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return BackupRestoreTestResult.fromJson(data);
+  }
+
+  // --------------------------------------------------- سفارش‌های تلفنی
+
+  /// فهرست سفارش‌های تلفنی و یادآورهای یک ساعت آینده.
+  Future<PhoneOrdersData> phoneOrders({String? status}) async {
+    final body = await _client.getCached('/phone-orders', query: {
+      if (status != null && status.isNotEmpty) 'status': status,
+    });
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return PhoneOrdersData.fromJson(data);
+  }
+
+  /// اعلام آماده‌شدن سفارش تلفنی (و ارسال پیامک در صورت فعال بودن).
+  Future<({PhoneOrderItem order, String message})> markPhoneOrderReady(
+      int id) async {
+    final body = await _client.post('/phone-orders/$id/ready', const {});
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return (
+      order: PhoneOrderItem.fromJson(data),
+      message: (body['message'] ?? 'سفارش آماده شد.').toString(),
+    );
+  }
+
+  /// تغییر وضعیت سفارش تلفنی (pending | ready | done | cancelled).
+  Future<PhoneOrderItem> updatePhoneOrderStatus(int id, String status) async {
+    final body = await _client.patch('/phone-orders/$id', {'status': status});
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return PhoneOrderItem.fromJson(data);
+  }
+
+  // --------------------------------------------------- مواد اولیه و ورود آرد
+
+  /// فهرست موجودی مواد اولیه و هشدار کمبود.
+  Future<MaterialsData> inventoryMaterials() async {
+    final body = await _client.getCached('/inventory/materials');
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return MaterialsData.fromJson(data);
+  }
+
+  /// ثبت سریع ورود آرد به کیسه.
+  Future<({double balanceKg, double balanceBags, String message})>
+      recordFlourEntry({
+    required double bags,
+    String? factoryName,
+    String? receivedOn,
+    String? note,
+  }) async {
+    final body = await _client.post('/inventory/flour-entry', {
+      'bags': bags,
+      if (factoryName != null && factoryName.trim().isNotEmpty)
+        'factory_name': factoryName.trim(),
+      if (receivedOn != null && receivedOn.trim().isNotEmpty)
+        'received_on': receivedOn.trim(),
+      if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+    });
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return (
+      balanceKg: (data['balance_kg'] as num?)?.toDouble() ?? 0,
+      balanceBags: (data['balance_bags'] as num?)?.toDouble() ?? 0,
+      message: (body['message'] ?? 'ورود آرد ثبت شد.').toString(),
+    );
+  }
 }

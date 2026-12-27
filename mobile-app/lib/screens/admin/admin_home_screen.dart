@@ -23,9 +23,10 @@ import '../../theme/app_theme.dart';
 /// Nothing was wrong with what he could see; what he needed was a screen
 /// willing to say whether it added up.
 class AdminHomeScreen extends StatefulWidget {
-  const AdminHomeScreen({super.key, required this.api});
+  const AdminHomeScreen({super.key, required this.api, this.initialTab = 0});
 
   final BakeryApi api;
+  final int initialTab;
 
   @override
   State<AdminHomeScreen> createState() => _AdminHomeScreenState();
@@ -55,6 +56,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
       hub: BankSmsHub.of(widget.api),
       child: RoleHomeScaffold(
         api: widget.api,
+        initialTab: widget.initialTab,
         bakery: _bakery,
         // «ویرایش سوابق» از هر تب یک لمس فاصله دارد.
         actions: [

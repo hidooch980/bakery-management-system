@@ -327,3 +327,338 @@ double? chaneWeightDeviationPercent({
   if (standardWeightKg == null || standardWeightKg <= 0) return null;
   return (averageWeightKg - standardWeightKg) / standardWeightKg * 100;
 }
+
+// --------------------------------------------------- بودجه، جستجو، مقایسه
+
+class MonthlyBudgetRow {
+  const MonthlyBudgetRow({
+    required this.category,
+    required this.categoryLabel,
+    required this.budget,
+    required this.spent,
+    required this.remaining,
+    required this.overrun,
+    this.usedPercent,
+  });
+
+  final String? category;
+  final String categoryLabel;
+  final double budget;
+  final double spent;
+  final double remaining;
+  final bool overrun;
+  final double? usedPercent;
+
+  factory MonthlyBudgetRow.fromJson(Map<String, dynamic> j) => MonthlyBudgetRow(
+        category: j['category'] as String?,
+        categoryLabel: _str(j['category_label']).isEmpty
+            ? 'کل ماه'
+            : _str(j['category_label']),
+        budget: _num(j['budget']),
+        spent: _num(j['spent']),
+        remaining: _num(j['remaining']),
+        overrun: j['overrun'] == true,
+        usedPercent: _numOrNull(j['used_percent']),
+      );
+}
+
+class MonthlyBudgetStatus {
+  const MonthlyBudgetStatus({
+    required this.monthStart,
+    required this.monthLabel,
+    required this.budgets,
+    required this.overrun,
+  });
+
+  final String monthStart;
+  final String monthLabel;
+  final List<MonthlyBudgetRow> budgets;
+  final bool overrun;
+
+  MonthlyBudgetRow? get overall => budgets
+      .cast<MonthlyBudgetRow?>()
+      .firstWhere((b) => b?.category == null, orElse: () => null);
+
+  factory MonthlyBudgetStatus.fromJson(Map<String, dynamic> j) {
+    final raw = (j['budgets'] as List?) ?? const [];
+    return MonthlyBudgetStatus(
+      monthStart: _str(j['month_start']),
+      monthLabel: _str(j['month_label']),
+      budgets: [
+        for (final row in raw)
+          if (row is Map) MonthlyBudgetRow.fromJson(_map(row)),
+      ],
+      overrun: j['overrun'] == true,
+    );
+  }
+}
+
+class FinanceSearchRow {
+  const FinanceSearchRow({
+    required this.type,
+    required this.id,
+    required this.title,
+    required this.category,
+    required this.amount,
+    required this.amountFormatted,
+    required this.date,
+    required this.dateDisplay,
+    this.paidStamp,
+  });
+
+  final String type; // expense | income | sale
+  final int id;
+  final String title;
+  final String category;
+  final double amount;
+  final String amountFormatted;
+  final String date;
+  final String dateDisplay;
+  final String? paidStamp;
+
+  String get typeLabel => switch (type) {
+        'expense' => 'هزینه',
+        'income' => 'درآمد',
+        'sale' => 'فروش',
+        _ => type,
+      };
+
+  factory FinanceSearchRow.fromJson(Map<String, dynamic> j) => FinanceSearchRow(
+        type: _str(j['type']),
+        id: _int(j['id']),
+        title: _str(j['title']),
+        category: _str(j['category']),
+        amount: _num(j['amount']),
+        amountFormatted: _str(j['amount_formatted']),
+        date: _str(j['date']),
+        dateDisplay: _str(j['date_display']),
+        paidStamp: j['paid_stamp'] as String?,
+      );
+}
+
+class FinanceCompareMonth {
+  const FinanceCompareMonth({
+    required this.monthLabel,
+    required this.from,
+    required this.to,
+    required this.revenue,
+    required this.expenses,
+    required this.net,
+  });
+
+  final String monthLabel;
+  final String from;
+  final String to;
+  final double revenue;
+  final double expenses;
+  final double net;
+
+  factory FinanceCompareMonth.fromJson(Map<String, dynamic> j) =>
+      FinanceCompareMonth(
+        monthLabel: _str(j['month_label']),
+        from: _str(j['from']),
+        to: _str(j['to']),
+        revenue: _num(j['revenue']),
+        expenses: _num(j['expenses']),
+        net: _num(j['net']),
+      );
+}
+
+class FinanceShiftSummary {
+  const FinanceShiftSummary({
+    required this.breadCount,
+    required this.amount,
+    required this.transactions,
+  });
+
+  final int breadCount;
+  final double amount;
+  final int transactions;
+
+  factory FinanceShiftSummary.fromJson(Map<String, dynamic> j) =>
+      FinanceShiftSummary(
+        breadCount: _int(j['bread_count']),
+        amount: _num(j['amount']),
+        transactions: _int(j['transactions']),
+      );
+}
+
+class FinanceCompareData {
+  const FinanceCompareData({
+    required this.months,
+    required this.morning,
+    required this.evening,
+    required this.currency,
+  });
+
+  final List<FinanceCompareMonth> months;
+  final FinanceShiftSummary morning;
+  final FinanceShiftSummary evening;
+  final String currency;
+
+  factory FinanceCompareData.fromJson(Map<String, dynamic> j) {
+    final rawMonths = (j['months'] as List?) ?? const [];
+    final shifts = _map(j['shifts_last_30_days']);
+    return FinanceCompareData(
+      months: [
+        for (final row in rawMonths)
+          if (row is Map) FinanceCompareMonth.fromJson(_map(row)),
+      ],
+      morning: FinanceShiftSummary.fromJson(_map(shifts['morning'])),
+      evening: FinanceShiftSummary.fromJson(_map(shifts['evening'])),
+      currency: _str(j['currency']),
+    );
+  }
+}
+
+class BackupRestoreTestResult {
+  const BackupRestoreTestResult({
+    required this.ok,
+    required this.message,
+    this.file,
+    required this.tables,
+    required this.bytes,
+  });
+
+  final bool ok;
+  final String message;
+  final String? file;
+  final int tables;
+  final int bytes;
+
+  factory BackupRestoreTestResult.fromJson(Map<String, dynamic> j) =>
+      BackupRestoreTestResult(
+        ok: j['ok'] == true,
+        message: _str(j['message']),
+        file: j['file'] as String?,
+        tables: _int(j['tables']),
+        bytes: _int(j['bytes']),
+      );
+}
+
+// --------------------------------------------------- سفارش‌های تلفنی
+
+class PhoneOrderItem {
+  const PhoneOrderItem({
+    required this.id,
+    this.customerId,
+    required this.customerName,
+    this.phone,
+    required this.breadCount,
+    required this.scheduledAt,
+    required this.scheduledDisplay,
+    this.note,
+    required this.status,
+    this.smsStatus,
+  });
+
+  final int id;
+  final int? customerId;
+  final String customerName;
+  final String? phone;
+  final int breadCount;
+  final String scheduledAt;
+  final String scheduledDisplay;
+  final String? note;
+  final String status; // pending | ready | done | cancelled
+  final String? smsStatus;
+
+  String get statusLabel => switch (status) {
+        'pending' => 'در انتظار',
+        'ready' => 'آماده',
+        'done' => 'تحویل شد',
+        'cancelled' => 'لغو شد',
+        _ => status,
+      };
+
+  factory PhoneOrderItem.fromJson(Map<String, dynamic> j) => PhoneOrderItem(
+        id: _int(j['id']),
+        customerId: j['customer_id'] == null ? null : _int(j['customer_id']),
+        customerName: _str(j['customer_name']).isEmpty
+            ? 'مشتری'
+            : _str(j['customer_name']),
+        phone: j['phone'] as String?,
+        breadCount: _int(j['bread_count']),
+        scheduledAt: _str(j['scheduled_at']),
+        scheduledDisplay: _str(j['scheduled_display']),
+        note: j['note'] as String?,
+        status: _str(j['status']).isEmpty ? 'pending' : _str(j['status']),
+        smsStatus: j['sms_status'] as String?,
+      );
+}
+
+class PhoneOrdersData {
+  const PhoneOrdersData({required this.orders, required this.reminders});
+
+  final List<PhoneOrderItem> orders;
+  final List<PhoneOrderItem> reminders;
+
+  factory PhoneOrdersData.fromJson(Map<String, dynamic> j) {
+    final rawOrders = (j['orders'] as List?) ?? const [];
+    final rawReminders = (j['reminders'] as List?) ?? const [];
+    return PhoneOrdersData(
+      orders: [
+        for (final row in rawOrders)
+          if (row is Map) PhoneOrderItem.fromJson(_map(row)),
+      ],
+      reminders: [
+        for (final row in rawReminders)
+          if (row is Map) PhoneOrderItem.fromJson(_map(row)),
+      ],
+    );
+  }
+}
+
+// --------------------------------------------------- مواد اولیه و ورود آرد
+
+class MaterialItem {
+  const MaterialItem({
+    required this.key,
+    required this.name,
+    required this.balanceKg,
+    required this.balanceBags,
+    required this.bagWeightKg,
+    this.lowThresholdKg,
+    required this.isLow,
+    required this.isEmpty,
+  });
+
+  final String key;
+  final String name;
+  final double balanceKg;
+  final double balanceBags;
+  final double bagWeightKg;
+  final double? lowThresholdKg;
+  final bool isLow;
+  final bool isEmpty;
+
+  factory MaterialItem.fromJson(Map<String, dynamic> j) => MaterialItem(
+        key: _str(j['key']),
+        name: _str(j['name']),
+        balanceKg: _num(j['balance_kg']),
+        balanceBags: _num(j['balance_bags']),
+        bagWeightKg: _num(j['bag_weight_kg']),
+        lowThresholdKg: _numOrNull(j['low_threshold_kg']),
+        isLow: j['is_low'] == true,
+        isEmpty: j['is_empty'] == true,
+      );
+}
+
+class MaterialsData {
+  const MaterialsData({required this.items, required this.alerts});
+
+  final List<MaterialItem> items;
+  final List<String> alerts;
+
+  factory MaterialsData.fromJson(Map<String, dynamic> j) {
+    final rawItems = (j['items'] as List?) ?? const [];
+    final rawAlerts = (j['alerts'] as List?) ?? const [];
+    return MaterialsData(
+      items: [
+        for (final row in rawItems)
+          if (row is Map) MaterialItem.fromJson(_map(row)),
+      ],
+      alerts: [for (final a in rawAlerts) _str(a)],
+    );
+  }
+}

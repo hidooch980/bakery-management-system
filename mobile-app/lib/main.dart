@@ -162,17 +162,30 @@ class AppGate extends StatefulWidget {
 }
 
 class _AppGateState extends State<AppGate> {
+  static const _shortcutChannel = MethodChannel('bakery/shortcut');
   String? _shortcut;
 
   @override
   void initState() {
     super.initState();
-    // میانبر صفحهٔ اصلی: فروش مستقیم روی تب فروش باز شود.
-    const MethodChannel('bakery/shortcut')
-        .invokeMethod<String>('getShortcut')
-        .then((value) {
+    // میانبر صفحهٔ اصلی (فروش/چانه): هنگام باز شدن اولیه و هنگام onNewIntent.
+    _shortcutChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onShortcut' && call.arguments is String) {
+        final next = call.arguments as String;
+        if (mounted && next.isNotEmpty) {
+          setState(() => _shortcut = next);
+        }
+      }
+    });
+    _shortcutChannel.invokeMethod<String>('getShortcut').then((value) {
       if (mounted && value != null) setState(() => _shortcut = value);
     }).catchError((_) => null);
+  }
+
+  @override
+  void dispose() {
+    _shortcutChannel.setMethodCallHandler(null);
+    super.dispose();
   }
 
   @override
@@ -189,7 +202,8 @@ class _AppGateState extends State<AppGate> {
         // certain to reach, so it is where a waiting update is mentioned.
         AuthStatus.authenticated => UpdatePrompt(
             child: switch (auth.user?.role) {
-              UserRole.admin => AdminHomeScreen(api: api),
+              UserRole.admin => AdminHomeScreen(
+                  api: api, initialTab: _shortcut == 'chane' ? 1 : 0),
               UserRole.doughMaker => DoughHomeScreen(api: api),
               UserRole.chaneGir => ChaneHomeScreen(api: api),
               UserRole.shater => ShaterHomeScreen(api: api),

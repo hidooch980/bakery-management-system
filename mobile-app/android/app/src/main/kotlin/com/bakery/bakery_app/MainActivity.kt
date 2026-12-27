@@ -1,6 +1,7 @@
 package com.bakery.bakery_app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.view.WindowManager
@@ -13,18 +14,19 @@ import io.flutter.plugin.common.MethodChannel
 // اکتیویتی فرگمنت برای احراز هویت بیومتریک حفظ می‌شود.
 class MainActivity : FlutterFragmentActivity() {
     private var smsPermissionResult: MethodChannel.Result? = null
+    private var shortcutChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // میانبر صفحهٔ اصلی (فروش/چانه): کدام میانبر برنامه را باز کرده.
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bakery/shortcut")
-            .setMethodCallHandler { call, result ->
-                if (call.method == "getShortcut") {
-                    result.success(intent?.getStringExtra("shortcut"))
-                } else {
-                    result.notImplemented()
-                }
+        shortcutChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bakery/shortcut")
+        shortcutChannel?.setMethodCallHandler { call, result ->
+            if (call.method == "getShortcut") {
+                result.success(intent?.getStringExtra("shortcut"))
+            } else {
+                result.notImplemented()
             }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bakery/install_permission")
             .setMethodCallHandler { call, result ->
                 if (call.method == "canInstallPackages") {
@@ -122,6 +124,15 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val shortcut = intent.getStringExtra("shortcut")
+        if (!shortcut.isNullOrBlank()) {
+            shortcutChannel?.invokeMethod("onShortcut", shortcut)
+        }
     }
 
     private fun hasSmsPermission() = ContextCompat.checkSelfPermission(

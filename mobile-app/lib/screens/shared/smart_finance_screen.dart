@@ -1,4 +1,10 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../models/smart_finance.dart';
 import '../../services/api_client.dart';
@@ -6,6 +12,7 @@ import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
+import 'finance_tools_screens.dart';
 import 'nanino_reconciliation_screen.dart';
 
 /// صفحهٔ مالی پیش‌نمایش تأییدشده: سود خالص بزرگ، بهای هر نان، سود هر
@@ -30,6 +37,10 @@ class _SmartFinanceScreenState extends State<SmartFinanceScreen> {
   FinanceSimulation? _simulation;
   bool _simulating = false;
   String? _simulateError;
+  bool? _cardToCardEnabled;
+  String _cardToCardNote = '';
+  bool _togglingCard = false;
+  bool _exportingCsv = false;
 
   Currency get _unit => widget.currency ?? Currency.toman;
 
@@ -37,6 +48,71 @@ class _SmartFinanceScreenState extends State<SmartFinanceScreen> {
   void initState() {
     super.initState();
     _pnl = widget.api.financePnl(_period);
+    _loadCardToCard();
+  }
+
+  Future<void> _loadCardToCard() async {
+    try {
+      final status = await widget.api.cardToCardStatus();
+      if (mounted) {
+        setState(() {
+          _cardToCardEnabled = status.enabled;
+          _cardToCardNote = status.note;
+        });
+      }
+    } catch (_) {
+      // اگر کاربر دسترسی manage-finance نداشته باشد، کلید نمایش داده نمی‌شود.
+    }
+  }
+
+  Future<void> _toggleCardToCard(bool next) async {
+    setState(() => _togglingCard = true);
+    try {
+      final res = await widget.api.setCardToCard(next);
+      if (!mounted) return;
+      setState(() => _cardToCardEnabled = res.enabled);
+      if (res.message.isNotEmpty) showMessage(context, res.message);
+    } on ApiException catch (e) {
+      if (mounted) showMessage(context, e.message, isError: true);
+    } finally {
+      if (mounted) setState(() => _togglingCard = false);
+    }
+  }
+
+  Future<void> _openBudget() async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) =>
+            MonthlyBudgetScreen(api: widget.api, currency: _unit),
+      ),
+    );
+    if (changed == true && mounted) _setPeriod(_period);
+  }
+
+  Future<void> _exportCsv() async {
+    setState(() => _exportingCsv = true);
+    try {
+      final bytes = await widget.api.financeExportCsv();
+      if (!mounted) return;
+      try {
+        final dir = await getTemporaryDirectory();
+        final now = DateTime.now();
+        final stamp =
+            '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+        final file = File('${dir.path}/bakery-finance-$stamp.csv');
+        await file.writeAsBytes(bytes, flush: true);
+        await OpenFilex.open(file.path);
+        if (mounted) showMessage(context, 'فایل CSV مالی ذخیره شد.');
+      } catch (_) {
+        final text = utf8.decode(bytes, allowMalformed: true);
+        await Clipboard.setData(ClipboardData(text: text));
+        if (mounted) showMessage(context, 'متن CSV مالی در کلیپ‌بورد کپی شد.');
+      }
+    } on ApiException catch (e) {
+      if (mounted) showMessage(context, e.message, isError: true);
+    } finally {
+      if (mounted) setState(() => _exportingCsv = false);
+    }
   }
 
   @override
@@ -138,6 +214,8 @@ class _SmartFinanceScreenState extends State<SmartFinanceScreen> {
             const SizedBox(height: 20),
             _simulator(),
             const SizedBox(height: 16),
+            _toolsCard(),
+            const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => NaninoReconciliationScreen(
@@ -217,20 +295,152 @@ class _SmartFinanceScreenState extends State<SmartFinanceScreen> {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: _tile(
-                'بودجهٔ ماه',
-                pnl.budgetUsedPercent == null
-                    ? '—'
-                    : persianDigits(
-                        '${pnl.budgetUsedPercent!.round()}٪ مصرف شده'),
-                pnl.budgetUsedPercent != null && pnl.budgetUsedPercent! > 100
-                    ? 'از بودجه گذشته است'
-                    : null,
-              ),
+              child: _budgetTile(pnl.budgetUsedPercent),
             ),
           ],
         ),
       ],
+    );
+  }
+
+  Widget _budgetTile(double? usedPercent) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final overrun = usedPercent != null && usedPercent > 100;
+    final tone = overrun
+        ? AppColors.moneyOut
+        : (usedPercent ?? 0) >= 85
+            ? AppColors.warning
+            : AppColors.moneyIn;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        key: const ValueKey('finance-budget-tile'),
+        borderRadius: BorderRadius.circular(Corner.card),
+        onTap: _openBudget,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('بودجهٔ ماه',
+                        style: theme.textTheme.bodyMedium
+                            ?.copyWith(color: muted)),
+                  ),
+                  Icon(Icons.chevron_left_rounded, size: 18, color: muted),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                usedPercent == null
+                    ? 'تنظیم نشده'
+                    : persianDigits('${usedPercent.round()}٪ مصرف شده'),
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w900,
+                  color: usedPercent == null ? null : tone,
+                ),
+              ),
+              if (usedPercent != null) ...[
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: (usedPercent.clamp(0, 100)) / 100,
+                    minHeight: 6,
+                    color: tone,
+                    backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                  ),
+                ),
+              ],
+              if (overrun) ...[
+                const SizedBox(height: 4),
+                Text('از بودجه گذشته است',
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: AppColors.moneyOut)),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _toolsCard() {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+
+    return Card(
+      child: Column(
+        children: [
+          ListTile(
+            key: const ValueKey('finance-tool-budget'),
+            leading: const Icon(Icons.pie_chart_outline_rounded),
+            title: const Text('بودجهٔ ماهانه'),
+            subtitle: const Text('سقف ماهانه و درصد مصرف هر بخش'),
+            trailing: Icon(Icons.chevron_left_rounded, color: muted),
+            onTap: _openBudget,
+          ),
+          const Divider(height: 1),
+          ListTile(
+            key: const ValueKey('finance-tool-search'),
+            leading: const Icon(Icons.search_rounded),
+            title: const Text('جستجوی مالی'),
+            subtitle: const Text('فیلتر هزینه، درآمد و فروش'),
+            trailing: Icon(Icons.chevron_left_rounded, color: muted),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) =>
+                  FinanceSearchScreen(api: widget.api, currency: _unit),
+            )),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            key: const ValueKey('finance-tool-compare'),
+            leading: const Icon(Icons.bar_chart_rounded),
+            title: const Text('مقایسهٔ دوره‌ها و شیفت‌ها'),
+            subtitle: const Text('روند ۶ ماه اخیر و شیفت صبح در برابر عصر'),
+            trailing: Icon(Icons.chevron_left_rounded, color: muted),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) =>
+                  FinanceCompareScreen(api: widget.api, currency: _unit),
+            )),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            key: const ValueKey('finance-tool-csv'),
+            leading: const Icon(Icons.download_rounded),
+            title: const Text('خروجی CSV مالی'),
+            subtitle: const Text('دریافت فایل اکسل‌خوان هزینه، درآمد و فروش'),
+            trailing: _exportingCsv
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(Icons.chevron_left_rounded, color: muted),
+            onTap: _exportingCsv ? null : _exportCsv,
+          ),
+          if (_cardToCardEnabled != null) ...[
+            const Divider(height: 1),
+            SwitchListTile(
+              key: const ValueKey('finance-tool-card-to-card'),
+              secondary: const Icon(Icons.credit_card_rounded),
+              title: const Text('کارت‌به‌کارت'),
+              subtitle: Text(
+                _cardToCardNote.isNotEmpty
+                    ? _cardToCardNote
+                    : 'خاموش یعنی پیامک بانکی ثبت نمی‌شود.',
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
+              value: _cardToCardEnabled!,
+              onChanged: _togglingCard ? null : _toggleCardToCard,
+            ),
+          ],
+        ],
+      ),
     );
   }
 
