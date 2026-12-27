@@ -13,6 +13,8 @@ import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
+import '../../widgets/pos_device_batch_sheet.dart';
+import '../../widgets/pos_device_report_card.dart';
 import '../../widgets/role_home_scaffold.dart';
 import 'reports/report_doc_screen.dart';
 
@@ -67,7 +69,9 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
               onRequestApprove: (r) => _approveRequest(context, r, snapshot.data!.currency),
               onRequestReject: (r) => _rejectRequest(context, r),
               onPosAlert: () => _openCardSystem(context),
-              onQuickRecord: (k) => _openQuickRecord(context, k));
+              onQuickRecord: (k) => _openQuickRecord(context, k),
+              onPosRecord: () => _openPosRecord(batch: false),
+              onPosBatch: () => _openPosRecord(batch: true));
         },
       ),
     );
@@ -82,6 +86,50 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
           AdminRecordSheet(api: widget.api, kind: kind, bakery: widget.bakery),
     );
     if (saved == true && mounted) _reload();
+  }
+
+  Future<void> _openPosRecord({required bool batch}) async {
+    try {
+      final status = await widget.api.posDeviceStatus();
+      if (!mounted) return;
+      if (batch) {
+        final saved = await PosDeviceBatchSheet.open(
+          context,
+          status: status,
+          onParsePhoto: widget.api.parsePosDevicePhoto,
+          onSubmit: (s) => widget.api.submitPosDeviceReport(
+            date: s.date,
+            breadCount: s.breadCount,
+            charityToman: s.charityToman,
+            photoPath: s.photoPath,
+          ),
+        );
+        if (saved != null && saved > 0 && mounted) {
+          _reload();
+          showMessageSafe(context, persianDigits('$saved گزارش دستگاه ثبت شد.'));
+        }
+      } else {
+        final saved = await PosDeviceReportSheet.open(
+          context,
+          status: status,
+          onParsePhoto: widget.api.parsePosDevicePhoto,
+          onSubmit: (s) => widget.api.submitPosDeviceReport(
+            date: s.date,
+            breadCount: s.breadCount,
+            charityToman: s.charityToman,
+            photoPath: s.photoPath,
+          ),
+        );
+        if (saved == true && mounted) {
+          _reload();
+          showMessageSafe(context, 'گزارش دستگاه ثبت شد.');
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        showMessageSafe(context, 'فرم ثبت گزارش دستگاه باز نشد؛ دوباره امتحان کنید.');
+      }
+    }
   }
 
   /// هشدار گزارش دستگاه: همان گزارش «کارتخوان و سامانه».
@@ -270,7 +318,9 @@ class OwnerHomeView extends StatelessWidget {
       this.onRequestApprove,
       this.onRequestReject,
       this.onPosAlert,
-      this.onQuickRecord});
+      this.onQuickRecord,
+      this.onPosRecord,
+      this.onPosBatch});
 
   final OwnerHome home;
   final void Function(OwnerTask task) onTask;
@@ -280,6 +330,8 @@ class OwnerHomeView extends StatelessWidget {
   final void Function(OwnerStaffRequest r)? onRequestReject;
   final VoidCallback? onPosAlert;
   final void Function(AdminRecordKind kind)? onQuickRecord;
+  final VoidCallback? onPosRecord;
+  final VoidCallback? onPosBatch;
 
   @override
   Widget build(BuildContext context) {
@@ -305,7 +357,11 @@ class OwnerHomeView extends StatelessWidget {
             ]),
         if (onQuickRecord != null) ...[
           const SizedBox(height: 12),
-          _QuickRecordSection(onTap: onQuickRecord!),
+          _QuickRecordSection(
+            onTap: onQuickRecord!,
+            onPosRecord: onPosRecord,
+            onPosBatch: onPosBatch,
+          ),
         ],
         const SizedBox(height: 14),
         _Figures(home: home),
@@ -843,9 +899,15 @@ class _SettlementRejectDialogState extends State<SettlementRejectDialog> {
 
 /// ردیف فشردهٔ ثبت سریع درست زیر عنوان صفحهٔ خانهٔ مدیر.
 class _QuickRecordSection extends StatelessWidget {
-  const _QuickRecordSection({required this.onTap});
+  const _QuickRecordSection({
+    required this.onTap,
+    this.onPosRecord,
+    this.onPosBatch,
+  });
 
   final void Function(AdminRecordKind kind) onTap;
+  final VoidCallback? onPosRecord;
+  final VoidCallback? onPosBatch;
 
   @override
   Widget build(BuildContext context) {
@@ -907,6 +969,81 @@ class _QuickRecordSection extends StatelessWidget {
             ],
           ],
         ),
+        if (onPosRecord != null) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Material(
+                  color: AppColors.info.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(Corner.control),
+                  child: InkWell(
+                    key: const Key('owner-quick-pos-report'),
+                    onTap: onPosRecord,
+                    borderRadius: BorderRadius.circular(Corner.control),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(Corner.control),
+                        border: Border.all(
+                            color: AppColors.info.withValues(alpha: 0.28)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.photo_camera_rounded,
+                              size: 18, color: AppColors.info),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'ثبت عکس و گزارش کارتخوان',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.info,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (onPosBatch != null) ...[
+                const SizedBox(width: 6),
+                Material(
+                  color: theme.colorScheme.surfaceContainerHighest
+                      .withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(Corner.control),
+                  child: InkWell(
+                    key: const Key('owner-quick-pos-batch'),
+                    onTap: onPosBatch,
+                    borderRadius: BorderRadius.circular(Corner.control),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(Corner.control),
+                        border: Border.all(
+                            color: theme.colorScheme.outlineVariant),
+                      ),
+                      child: Text(
+                        'چندتایی',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
       ],
     );
   }

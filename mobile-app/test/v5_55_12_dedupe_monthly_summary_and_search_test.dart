@@ -366,7 +366,8 @@ void main() {
     expect(copied, contains('شریک دوم (۲ دانگ)'));
   });
 
-  testWidgets('تب انبار کارت تکراری سوخت و گازوئیل را ندارد', (tester) async {
+  testWidgets('تب انبار تحویل بار، سوخت و گازوئیل، موجودی و گزارش انبار را دارد',
+      (tester) async {
     tester.view.physicalSize = const Size(420, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -375,7 +376,7 @@ void main() {
     await tester.pumpWidget(_wrap(AdminWarehouseTab(api: _FakeApi())));
     await tester.pumpAndSettle();
 
-    expect(find.text('سوخت و گازوئیل'), findsNothing);
+    expect(find.text('سوخت و گازوئیل'), findsOneWidget);
     expect(find.text('تحویل‌های بار'), findsOneWidget);
     expect(find.text('موجودی انبار'), findsOneWidget);
     expect(find.text('گزارش انبار'), findsOneWidget);

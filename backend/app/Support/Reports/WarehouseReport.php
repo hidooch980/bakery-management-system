@@ -45,6 +45,8 @@ class WarehouseReport extends Report
 
         $rows = [];
         $flourKpi = null;
+        $lowStockItems = [];
+        $negativeStockItems = [];
         foreach (InventoryItem::query()->orderBy('id')->get() as $item) {
             $j = ReportSeries::itemJourney($item, $f, $t);
             $bw = $item->bagWeightKg();
@@ -74,6 +76,12 @@ class WarehouseReport extends Report
                 ['text' => $show($j['closing_kg']), 'raw' => $raw($j['closing_kg']), 'tone' => $j['closing_kg'] < 0 ? Cell::NEG : null],
             ];
 
+            if ($j['closing_kg'] < 0) {
+                $negativeStockItems[] = $item->name.' ('.$show($j['closing_kg']).')';
+            } elseif ((float) ($item->low_threshold ?? 0) > 0 && $j['closing_kg'] <= (float) $item->low_threshold) {
+                $lowStockItems[] = $item->name.' ('.$show($j['closing_kg']).')';
+            }
+
             if ($item->key === InventoryItem::FLOUR) {
                 $flourKpi = compact('j', 'inKg', 'outKg', 'adjust', 'bw');
             }
@@ -87,6 +95,18 @@ class WarehouseReport extends Report
                 ->kpi('اصلاح شمارش', (abs($flourKpi['adjust']) < 0.001 ? '' : ($flourKpi['adjust'] > 0 ? '+' : '−')).Fa::bags(abs($flourKpi['adjust']) / $bw), null, null, true,
                     'جدا از ورود و خروج', abs($flourKpi['adjust']) > 0.001 ? Cell::WARN : null)
                 ->kpi('آرد آخر دوره', Fa::bags($flourKpi['j']['closing_kg'] / $bw));
+
+            $adjustBags = abs($flourKpi['adjust']) / $bw;
+            if ($adjustBags >= 5) {
+                $doc->note('هشدار انحراف آرد: در این دوره '.Fa::bags($adjustBags).' اصلاح شمارش آرد ثبت شده؛ تطبیق ورودی‌ها و خمیرگیری پیشنهاد می‌شود.', 'warn');
+            }
+        }
+
+        if ($negativeStockItems !== []) {
+            $doc->note('موجودی منفی در پایان دوره: '.implode('، ', $negativeStockItems).' — احتمالاً ورود بار ثبت نشده است.', 'bad');
+        }
+        if ($lowStockItems !== []) {
+            $doc->note('هشدار کمبود موجودی: '.implode('، ', $lowStockItems).' به آستانهٔ سفارش رسیده است.', 'warn');
         }
 
         $doc->section('گردش انبار (بدون اصلاح شمارش)', ['کالا', 'اول دوره', 'ورود', 'جزئیات ورود', 'خروج', 'جزئیات خروج', 'اصلاح شمارش', 'آخر دوره'], $rows, null,
@@ -117,16 +137,32 @@ class WarehouseReport extends Report
             $d = null;
         }
         if ($d) {
+            $bagsBaked = (float) ($d['bags_baked'] ?? 0);
+            $consumedLitres = (float) ($d['consumed_litres'] ?? 0);
+            $deliveredLitres = (float) ($d['delivered_litres'] ?? 0);
+            $litresPerBag = $bagsBaked > 0 && $consumedLitres > 0
+                ? round($consumedLitres / $bagsBaked, 2)
+                : (float) ($d['litres_per_bag'] ?? 0);
+
+            if ($bagsBaked > 0 && ($consumedLitres > 0 || $deliveredLitres > 0)) {
+                $kpiNote = $deliveredLitres > 0
+                    ? 'تحویل/کیسه: '.Fa::number($deliveredLitres / $bagsBaked, 1).' لیتر ('.Fa::number($bagsBaked).' کیسه)'
+                    : 'بر پایهٔ '.Fa::number($bagsBaked).' کیسه پخت';
+                $doc->kpi('گازوئیل به ازای هر کیسه آرد', Fa::number($litresPerBag, 1).' لیتر', null, null, false, $kpiNote);
+            }
+
             $line = fn (string $label, $v, ?string $tone = null) => [Cell::text($label), Cell::number($v, 1, $tone)];
-            $doc->section('گازوئیل — '.Fa::digits((string) $d['month_label']).' ('.Fa::digits($d['from_label']).' تا '.Fa::digits($d['to_label']).')', ['', 'لیتر'], [
+            $dieselRows = [
                 $line('ماندهٔ سهمیه از قبل', $d['quota_opening_litres']),
                 $line('سهمیهٔ ماه', $d['quota_litres']),
                 $line('تحویل‌گرفته', $d['delivered_litres']),
                 $line('ماندهٔ سهمیهٔ قابل دریافت', $d['quota_closing_litres']),
                 $line('مصرف برآوردی ('.Fa::number($d['bags_baked']).' کیسه × '.Fa::number($d['litres_per_bag'], 1).')', $d['consumed_litres']),
+                $line('مصرف گازوئیل به ازای هر کیسه آرد', $litresPerBag),
                 $line('باک اول ماه (برآورد)', $d['tank_opening_litres'], $d['tank_opening_litres'] < 0 ? Cell::NEG : null),
                 $line('باک آخر ماه (برآورد)', $d['tank_closing_litres'], $d['tank_closing_litres'] < 0 ? Cell::NEG : null),
-            ], null, 'مصرف و باک برآورد از خمیرِ ثبت‌شده‌اند، نه اندازه‌گیری واقعی.');
+            ];
+            $doc->section('گازوئیل — '.Fa::digits((string) $d['month_label']).' ('.Fa::digits($d['from_label']).' تا '.Fa::digits($d['to_label']).')', ['', 'لیتر'], $dieselRows, null, 'مصرف و باک برآورد از خمیرِ ثبت‌شده‌اند، نه اندازه‌گیری واقعی.');
             if ($d['tank_closing_litres'] < 0 || $d['tank_opening_litres'] < 0) {
                 $doc->note('باک گازوئیل در برآورد منفی شده که ممکن نیست: یا تحویلی ثبت نشده یا نرخ لیتر به ازای هر کیسه بیش از واقع است.', 'bad');
             }
