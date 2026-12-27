@@ -23,6 +23,7 @@ class ChaneEntry extends Model
         'nanino_weight_kg',
         'spray_flour_kg',
         'status',
+        'actual_chane_weight_kg',
     ];
 
     protected function casts(): array

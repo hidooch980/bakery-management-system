@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\PosDeviceReport;
 use App\Models\Sale;
+use App\Models\SettlementRequest;
 use App\Models\User;
 use App\Support\Jalali;
 use App\Support\Money;
@@ -201,5 +203,59 @@ class SellerPerformanceController extends Controller
             Jalali::parseFlexible($request->query('from'))?->startOfDay() ?? $defaultFrom,
             Jalali::parseFlexible($request->query('to'))?->endOfDay() ?? $defaultTo,
         ];
+    }
+
+    /**
+     * عملکرد فروشنده برای صفحهٔ صف: فروش، نان، میانگین هر مشتری،
+     * اختلاف صندوق و مغایرت نانینو، با رتبه‌بندی.
+     */
+    public function performance(Request $request): JsonResponse
+    {
+        [$from, $to] = $this->range($request);
+
+        $sales = Sale::query()
+            ->whereIn('payment_type', \App\Support\FinancePnl::SOLD_TYPES)
+            ->whereBetween('created_at', [$from, $to])
+            ->get();
+        $settlements = SettlementRequest::query()
+            ->whereBetween('created_at', [$from, $to])->get();
+        $reports = PosDeviceReport::query()
+            ->whereBetween('report_date', [$from->toDateString(), $to->toDateString()])
+            ->get();
+
+        $rows = User::ofCurrentBakery()->role('seller')->orderBy('name')->get()
+            ->map(function (User $seller) use ($sales, $settlements, $reports) {
+                $own = $sales->where('user_id', $seller->id);
+                $ownReports = $reports->filter(
+                    fn ($r) => (int) ($r->seller_id ?? $r->submitted_by) === $seller->id
+                );
+
+                return [
+                    'seller_id' => $seller->id,
+                    'name' => $seller->name,
+                    'sales_total' => round((float) $own->sum('amount'), 2),
+                    'bread_count' => (int) $own->sum('bread_count'),
+                    'transactions' => $own->count(),
+                    'avg_per_customer' => $own->count() > 0
+                        ? round((float) $own->sum('amount') / $own->count(), 2) : null,
+                    'cash_difference' => round((float) $settlements
+                        ->where('user_id', $seller->id)->sum('difference_amount'), 2),
+                    'nanino_difference' => round((float) $ownReports->sum('difference_amount'), 2),
+                    'nanino_discrepant_shifts' => $ownReports
+                        ->where('reconciliation_status', 'discrepant')->count(),
+                ];
+            })
+            ->sortByDesc('sales_total')
+            ->values()
+            ->map(fn (array $row, int $i) => $row + ['rank' => $i + 1]);
+
+        return $this->success([
+            'from' => $from->toDateString(),
+            'to' => $to->toDateString(),
+            'from_jalali' => Jalali::date($from),
+            'to_jalali' => Jalali::date($to),
+            'currency' => Money::currency(),
+            'sellers' => $rows,
+        ]);
     }
 }

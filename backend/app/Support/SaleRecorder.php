@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\BankAccount;
 use App\Models\ChaneEntry;
+use App\Models\Customer;
 use App\Models\Sale;
 use Illuminate\Support\Facades\DB;
 
@@ -135,6 +136,8 @@ class SaleRecorder
                             : null),
                     'amount_difference' => $difference,
                     'customer_id' => $line['customer_id'] ?? null,
+                    // سررسید نسیه از مهلت پرداخت خود مشتری می‌آید.
+                    'due_on' => self::dueOn($line),
                     'amount' => $amount,
                     'bank_account_id' => $bankAccountId,
                     'note' => $line['note'] ?? null,
@@ -163,6 +166,18 @@ class SaleRecorder
 
             return $created;
         });
+    }
+
+    /** سررسید سند نسیه، اگر مشتری مهلت پرداختی داشته باشد. */
+    private static function dueOn(array $line): ?string
+    {
+        if (! in_array($line['payment_type'], Sale::DEBT_TYPES, true)
+            || empty($line['customer_id'])) {
+            return null;
+        }
+        $days = Customer::query()->whereKey($line['customer_id'])->value('credit_due_days');
+
+        return $days !== null ? today()->addDays((int) $days)->toDateString() : null;
     }
 
     /**

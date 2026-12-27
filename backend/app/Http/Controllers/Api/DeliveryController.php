@@ -3,7 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Purchase;
+use App\Support\CurrentBakery;
 use App\Support\Jalali;
+use Illuminate\Support\Str;
 use App\Support\SellerDelivery;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -40,6 +43,8 @@ class DeliveryController extends Controller
             'received_on' => ['nullable', 'string', 'max:20'],
             'diesel' => ['nullable', 'numeric', 'min:0', 'max:100000'],
             'docket_number' => ['nullable', 'string', 'max:50'],
+            'factory_name' => ['nullable', 'string', 'max:255'],
+            'receipt_photo' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'],
         ];
         foreach (array_keys(SellerDelivery::GOODS) as $key) {
             $rules[$key] = ['nullable', 'numeric', 'min:0', 'max:5000'];
@@ -69,10 +74,32 @@ class DeliveryController extends Controller
 
         $saved = SellerDelivery::record($request->user(), $bags, $litres, $data['docket_number'] ?? null, $on);
 
+        // عکس رسید تحویل و نام کارخانه روی همان سندهای ورود می‌نشیند.
+        $photoPath = null;
+        if ($request->hasFile('receipt_photo')) {
+            $file = $request->file('receipt_photo');
+            $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+            $photoPath = $file->storeAs(
+                'delivery-receipts/'.CurrentBakery::id(),
+                'delivery-'.Str::uuid().'.'.$ext,
+                'local',
+            );
+        }
+        if ($photoPath !== null || ! empty($data['factory_name'])) {
+            Purchase::query()
+                ->whereIn('id', collect($saved['purchases'])->pluck('id'))
+                ->update([
+                    'receipt_photo_path' => $photoPath,
+                    'factory_name' => $data['factory_name'] ?? null,
+                ]);
+        }
+
         return $this->success([
             'purchase_ids' => collect($saved['purchases'])->pluck('id')->values(),
             'diesel_id' => $saved['diesel']?->id,
             'pending_count' => SellerDelivery::pendingCount(),
+            'receipt_photo_path' => $photoPath,
+            'factory_name' => $data['factory_name'] ?? null,
         ], 'تحویل ثبت شد. قیمت را مدیر کامل می‌کند.', 201);
     }
 

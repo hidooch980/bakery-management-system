@@ -19,6 +19,7 @@ import '../models/pos_device_report.dart';
 import '../models/flour_sale.dart';
 import '../models/ledger_entry.dart';
 import '../models/seller_account.dart';
+import '../models/smart_finance.dart';
 import '../models/settlement_request.dart';
 import '../models/user.dart';
 import '../models/work_start.dart';
@@ -126,9 +127,10 @@ class BakeryApi {
       String phone) async {
     final body = await _client.post('/auth/otp/request', {'phone': phone});
     final data = body['data'];
-    final resend = data is Map<String, dynamic> && data['resend_after_seconds'] is num
-        ? (data['resend_after_seconds'] as num).toInt()
-        : 60;
+    final resend =
+        data is Map<String, dynamic> && data['resend_after_seconds'] is num
+            ? (data['resend_after_seconds'] as num).toInt()
+            : 60;
 
     return (
       message: body['message'] as String? ?? 'کد ورود به بله ارسال شد.',
@@ -1918,6 +1920,170 @@ class BakeryApi {
   Future<({int sent, int failed, int remaining})> syncPending() =>
       _client.syncQueue();
 
+  // ------------------------------------------- هوشمند، مالی و فروش سریع
+
+  /// پیش‌بینی فردا، هشدارها، پیشنهاد شیفت و خلاصهٔ مدیر.
+  Future<SmartOverview> smartOverview() async {
+    final body = await _client.getCached('/smart/overview');
+    return SmartOverview.fromJson(
+        (body['data'] as Map?)?.cast<String, dynamic>() ?? const {});
+  }
+
+  /// سود و زیان دوره: day | week | month.
+  Future<FinancePnl> financePnl(String period) async {
+    final body =
+        await _client.getCached('/finance/pnl', query: {'period': period});
+    return FinancePnl.fromJson(
+        (body['data'] as Map?)?.cast<String, dynamic>() ?? const {},
+        period: period);
+  }
+
+  /// شبیه‌ساز: اگر قیمت نان/کیسه آرد این شود، سود چه می‌شود؟
+  Future<FinanceSimulation> financeSimulate({
+    required double breadPrice,
+    required double flourBagPrice,
+  }) async {
+    final body = await _client.post('/finance/simulate', {
+      'bread_price': breadPrice,
+      'flour_bag_price': flourBagPrice,
+    });
+    return FinanceSimulation.fromJson(
+        (body['data'] as Map?)?.cast<String, dynamic>() ?? const {});
+  }
+
+  /// عملکرد و رتبهٔ فروشنده‌ها در بازه (تاریخ‌ها yyyy-mm-dd).
+  Future<List<SellerPerformanceEntry>> sellersPerformance({
+    String? from,
+    String? to,
+  }) async {
+    final body = await _client.getCached('/sellers/performance', query: {
+      if (from != null) 'from': from,
+      if (to != null) 'to': to,
+    });
+    final data = body['data'];
+    final rows = switch (data) {
+      List() => data,
+      Map() => data['sellers'] ?? data['items'] ?? const [],
+      _ => const [],
+    };
+    return SellerPerformanceEntry.ranked([
+      for (final r in (rows as List))
+        if (r is Map)
+          SellerPerformanceEntry.fromJson(r.cast<String, dynamic>()),
+    ]);
+  }
+
+  /// یک مورد قرارداد همگام‌سازی (فروش/چانه/خمیر)؛ آفلاین در صف می‌نشیند.
+  Future<({bool queued, String uuid})> syncItem(
+    String type,
+    Map<String, dynamic> payload, {
+    required String label,
+  }) =>
+      _client.postSyncItem(type, payload, label: label);
+
+  /// فروش سریع پیشخوان: تعداد، نقد/کارتخوان/نسیه، دو لمس. مبلغ را
+  /// سرور از قیمت نان حساب می‌کند؛ آفلاین در صف ماندگار می‌نشیند.
+  Future<bool> quickSale({
+    required int breadCount,
+    required String paymentType,
+    int? customerId,
+  }) async {
+    final body = await _client.postOrQueue(
+      '/sales/quick',
+      {
+        'bread_count': breadCount,
+        'payment_type': paymentType,
+        if (customerId != null) 'customer_id': customerId,
+      },
+      label: 'فروش سریع — $breadCount نان',
+    );
+    return body['queued'] == true;
+  }
+
+  /// برگشت آخرین فروش، با دلیل؛ آفلاین هم در صف می‌ماند.
+  Future<bool> undoLastSale({required String reason}) async {
+    final body = await _client.postOrQueue(
+      '/sales/undo-last',
+      {'reason': reason},
+      label: 'برگشت آخرین فروش',
+    );
+    return body['queued'] == true;
+  }
+
+  /// ثبت بار تنور (تعداد نان و ساعت خروج)؛ آفلاین در صف می‌ماند.
+  Future<bool> recordOvenBatch({required int breadCount}) async {
+    final body = await _client.postOrQueue(
+      '/oven-batches',
+      {
+        'bread_count': breadCount,
+        'exited_at': DateTime.now().toIso8601String(),
+      },
+      label: 'بار تنور — $breadCount نان',
+    );
+    return body['queued'] == true;
+  }
+
+  /// یادداشت سریع شاطر (کیفیت آرد/آب/نمک)؛ آفلاین در صف می‌ماند.
+  Future<bool> shaterNote(String note) async {
+    final body = await _client.postOrQueue(
+      '/production-notes',
+      {'note': note, 'context': 'shater'},
+      label: 'یادداشت شاطر',
+    );
+    return body['queued'] == true;
+  }
+
+  /// درخواست مرخصی کارمند؛ مدیر از خانه با یک لمس تأیید می‌کند.
+  Future<bool> requestLeave({
+    required String fromJalali,
+    required String toJalali,
+    String? reason,
+  }) async {
+    final body = await _client.postOrQueue(
+      '/leave-requests',
+      {
+        'from_date': fromJalali,
+        'to_date': toJalali,
+        if (reason != null && reason.isNotEmpty) 'reason': reason,
+      },
+      label: 'درخواست مرخصی',
+    );
+    return body['queued'] == true;
+  }
+
+  /// سفارش تلفنی با ساعت مشخص؛ سهمیهٔ ثابت در یادداشت سفارش می‌نشیند.
+  Future<bool> phoneOrder({
+    required String customerName,
+    String? phone,
+    required int breadCount,
+    required DateTime scheduledAt,
+    bool fixedDailyQuota = false,
+  }) async {
+    final body = await _client.postOrQueue(
+      '/phone-orders',
+      {
+        'customer_name': customerName,
+        if (phone != null && phone.isNotEmpty) 'phone': phone,
+        'bread_count': breadCount,
+        'scheduled_at': scheduledAt.toIso8601String(),
+        if (fixedDailyQuota) 'note': 'سهمیهٔ روزانهٔ مشتری ثابت',
+      },
+      label: 'سفارش تلفنی $customerName — $breadCount نان',
+    );
+    return body['queued'] == true;
+  }
+
+  /// تأیید مدیر و بستن شیفت مغایرت‌دار نانینو.
+  Future<void> approvePosDeviceReport(int reportId) =>
+      _client.post('/pos-device-reports/$reportId/approve', const {});
+
+  /// تأیید/رد درخواست مرخصی از خانهٔ مدیر (یک لمس).
+  Future<void> approveLeaveRequest(int id) =>
+      _client.patch('/leave-requests/$id', {'status': 'approved'});
+
+  Future<void> rejectLeaveRequest(int id, {required String note}) =>
+      _client.patch('/leave-requests/$id', {'status': 'rejected'});
+
   // ------------------------------------------------- diesel quota
 
   /// This month's diesel quota and the tankers drawn against it.
@@ -2351,18 +2517,41 @@ class BakeryApi {
     required Map<String, double> bags,
     double litres = 0,
     String? docketNumber,
+  }) =>
+      _recordDelivery(
+          bags: bags, litres: litres, docketNumber: docketNumber);
+
+  /// همان تحویل، با عکس رسید روی سند ورود. فایل صف آفلاین ندارد، پس
+  /// این یکی فقط آنلاین می‌رود و خطایش صادقانه به کاربر می‌رسد.
+  Future<({int pendingCount, bool queued})> recordDeliveryWithPhoto({
+    required Map<String, double> bags,
+    double litres = 0,
+    String? docketNumber,
+    required String photoPath,
+  }) =>
+      _recordDelivery(
+          bags: bags,
+          litres: litres,
+          docketNumber: docketNumber,
+          photoPath: photoPath);
+
+  Future<({int pendingCount, bool queued})> _recordDelivery({
+    required Map<String, double> bags,
+    double litres = 0,
+    String? docketNumber,
+    String? photoPath,
   }) async {
-    final body = await _client.postOrQueue(
-      '/deliveries',
-      {
-        for (final e in bags.entries)
-          if (e.value > 0) e.key: e.value,
-        if (litres > 0) 'diesel': litres,
-        if (docketNumber != null && docketNumber.trim().isNotEmpty)
-          'docket_number': docketNumber.trim(),
-      },
-      label: 'تحویل بار',
-    );
+    final fields = <String, dynamic>{
+      for (final e in bags.entries)
+        if (e.value > 0) e.key: e.value,
+      if (litres > 0) 'diesel': litres,
+      if (docketNumber != null && docketNumber.trim().isNotEmpty)
+        'docket_number': docketNumber.trim(),
+    };
+    final body = photoPath != null
+        ? await _client.postMultipart('/deliveries', fields,
+            filePath: photoPath, fileField: 'receipt_photo')
+        : await _client.postOrQueue('/deliveries', fields, label: 'تحویل بار');
     if (body['queued'] == true) return (pendingCount: 0, queued: true);
     final data = body['data'] as Map<String, dynamic>? ?? const {};
     return (

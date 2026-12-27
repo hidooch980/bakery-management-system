@@ -14,6 +14,8 @@ import '../../utils/formatters.dart';
 import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
 import '../../widgets/role_home_scaffold.dart';
+import '../../widgets/smart_overview_card.dart';
+import '../shared/smart_finance_screen.dart';
 import 'reports/report_doc_screen.dart';
 
 /// خانهٔ مدیر (طرح ۴): سه عدد، «از آرد تا نان» برای روز قبل، و حداکثر سه
@@ -64,9 +66,18 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
               onTask: (t) => _open(context, t),
               onConfirm: (s) => _confirm(context, s),
               onReject: (s) => _reject(context, s),
-              onRequestApprove: (r) => _approveRequest(context, r, snapshot.data!.currency),
+              onRequestApprove: (r) =>
+                  _approveRequest(context, r, snapshot.data!.currency),
               onRequestReject: (r) => _rejectRequest(context, r),
               onPosAlert: () => _openCardSystem(context),
+              smartCard: SmartOverviewCard(
+                api: widget.api,
+                onOpenFinance: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                        builder: (_) => SmartFinanceScreen(
+                            api: widget.api,
+                            currency: widget.bakery?.currency))),
+              ),
               onQuickRecord: (k) => _openQuickRecord(context, k));
         },
       ),
@@ -166,6 +177,17 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
       if (mounted) _reload();
       return;
     }
+    if (req.type == 'leave') {
+      try {
+        await widget.api.approveLeaveRequest(req.id);
+        if (!context.mounted) return;
+        showMessage(context, 'مرخصی تأیید شد.');
+      } on ApiException catch (e) {
+        if (context.mounted) showMessage(context, e.message, isError: true);
+      }
+      if (mounted) _reload();
+      return;
+    }
     if (req.type == 'penalty') {
       final ok = await showDialog<bool>(
         context: context,
@@ -210,7 +232,8 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
     }
     final reason = await showDialog<String>(
       context: context,
-      builder: (_) => _RequestRejectDialog(title: 'رد ${req.typeLabel} ${req.title}'),
+      builder: (_) =>
+          _RequestRejectDialog(title: 'رد ${req.typeLabel} ${req.title}'),
     );
     if (reason == null || !context.mounted) return;
     try {
@@ -221,6 +244,8 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
           await widget.api.rejectSalaryRequest(req.id, note: reason);
         case 'penalty':
           await widget.api.rejectPenaltyRequest(req.id, note: reason);
+        case 'leave':
+          await widget.api.rejectLeaveRequest(req.id, note: reason);
       }
       if (!context.mounted) return;
       showMessage(context, 'درخواست رد شد.');
@@ -270,6 +295,7 @@ class OwnerHomeView extends StatelessWidget {
       this.onRequestApprove,
       this.onRequestReject,
       this.onPosAlert,
+      this.smartCard,
       this.onQuickRecord});
 
   final OwnerHome home;
@@ -279,6 +305,9 @@ class OwnerHomeView extends StatelessWidget {
   final void Function(OwnerStaffRequest r)? onRequestApprove;
   final void Function(OwnerStaffRequest r)? onRequestReject;
   final VoidCallback? onPosAlert;
+
+  /// کارت پیش‌بینی و هشدار هوشمند؛ زیر ارقام اصلی خانه می‌نشیند.
+  final Widget? smartCard;
   final void Function(AdminRecordKind kind)? onQuickRecord;
 
   @override
@@ -309,6 +338,10 @@ class OwnerHomeView extends StatelessWidget {
         ],
         const SizedBox(height: 14),
         _Figures(home: home),
+        if (smartCard != null) ...[
+          const SizedBox(height: 14),
+          smartCard!,
+        ],
         const SizedBox(height: 14),
         _PathCard(
           path: home.path,
@@ -362,7 +395,6 @@ class OwnerHomeView extends StatelessWidget {
         else
           for (final task in home.tasks)
             _TaskRow(task: task, onTap: () => onTask(task)),
-
       ],
     );
   }
@@ -884,8 +916,7 @@ class _QuickRecordSection extends StatelessWidget {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(kinds[i].icon,
-                              size: 20, color: kinds[i].color),
+                          Icon(kinds[i].icon, size: 20, color: kinds[i].color),
                           const SizedBox(height: 5),
                           Text(
                             kinds[i].label,
@@ -911,7 +942,6 @@ class _QuickRecordSection extends StatelessWidget {
     );
   }
 }
-
 
 /// اگر پاسخ قدیمی فقط settlement داشت و staff_requests خالی بود، همان تسویه را
 /// داخل کارت یکپارچه می‌آورد تا هیچ‌وقت دو کارت جداگانه نشان داده نشود.
@@ -1111,8 +1141,7 @@ class _StaffRequestRow extends StatelessWidget {
           Row(
             children: [
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: pill.withValues(alpha: 0.18),
                   borderRadius: BorderRadius.circular(8),

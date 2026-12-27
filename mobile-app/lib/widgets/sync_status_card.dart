@@ -59,6 +59,23 @@ class _SyncStatusCardState extends State<SyncStatusCard> {
   }
 
   Future<void> _dismiss(RejectedRequest item) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('این ثبت کنار گذاشته شود؟'),
+        content: Text(
+            '${item.request.label}\nارسال نشد: ${item.reason}\n\nبا کنار گذاشتن، دیگر در برنامه دیده نمی‌شود.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('نه')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('کنار بگذار')),
+        ],
+      ),
+    );
+    if (ok != true) return;
     await widget.api.dismissRejectedWrite(item.request.id);
     await _refreshCount();
   }

@@ -276,7 +276,33 @@ class SellerAccountController extends Controller
         // whether the caller typed a real account id.
         $data = $request->validate([
             'bank_account_id' => ['nullable', 'exists:bank_accounts,id'],
+            'approve_discrepancy' => ['nullable', 'boolean'],
         ]);
+
+        // شیفت مغایرت‌دار نانینو فقط با تأیید صریح مدیر بسته می‌شود؛
+        // تأیید معمول تسویه به‌تنهایی آن مغایرت را نمی‌پوشاند.
+        if ($settlement->pos_device_report_id) {
+            $report = \App\Models\PosDeviceReport::query()
+                ->find($settlement->pos_device_report_id);
+            if ($report !== null) {
+                $reconciliation = \App\Support\NaninoReconciliation::store($report);
+                if ($reconciliation['requires_manager_approval']
+                    && ! ($data['approve_discrepancy'] ?? false)) {
+                    return $this->error(
+                        'این شیفت مغایرت نانینو دارد ('.\App\Support\Money::format($reconciliation['difference_amount'])
+                        .')؛ بستنش تأیید صریح مدیر می‌خواهد.',
+                        422,
+                    );
+                }
+                if ($data['approve_discrepancy'] ?? false) {
+                    $report->forceFill([
+                        'approved_by' => $request->user()->id,
+                        'approved_at' => now(),
+                        'reconciliation_status' => 'approved',
+                    ])->saveQuietly();
+                }
+            }
+        }
 
         // The most expensive race in this file. Confirming posts the cash
         // to a bank account; two admins tapping confirm a moment apart

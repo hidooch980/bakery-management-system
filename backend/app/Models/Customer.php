@@ -32,6 +32,8 @@ class Customer extends Model
         'is_active',
         'note',
         'credit_limit',
+        'daily_quota',
+        'credit_due_days',
     ];
 
     /** شناسهٔ چت بله در پاسخ‌های برنامه بیرون نمی‌رود. */

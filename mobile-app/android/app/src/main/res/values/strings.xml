@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_sale_short">فروش</string>
+    <string name="shortcut_sale_long">ثبت فروش سریع</string>
+    <string name="shortcut_chane_short">چانه</string>
+    <string name="shortcut_chane_long">ثبت چانه و خمیر</string>
+</resources>

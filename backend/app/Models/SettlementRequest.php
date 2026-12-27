@@ -37,6 +37,8 @@ class SettlementRequest extends Model
         'confirmed_by',
         'rejected_at',
         'rejection_reason',
+        'pos_device_report_id',
+        'device_photo_path',
     ];
 
     protected function casts(): array

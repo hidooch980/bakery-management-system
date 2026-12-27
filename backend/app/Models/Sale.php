@@ -53,6 +53,10 @@ class Sale extends Model
         'settled_on',
         'bank_account_id',
         'note',
+        'due_on',
+        'voided_at',
+        'void_reason',
+        'voided_by',
     ];
 
     /** Payment types that leave money owed until it is collected. */
@@ -135,11 +139,29 @@ class Sale extends Model
             'consumed_amount' => 'decimal:2',
             'cash_settled_on' => 'date',
             'amount_difference' => 'decimal:2',
+            'due_on' => 'date',
+            'voided_at' => 'datetime',
         ];
     }
 
     protected static function booted(): void
     {
+        // فروش برگشت‌خورده از همهٔ جمع‌ها بیرون است؛ ردیفش با دلیل
+        // می‌ماند تا دفتر بی‌صدا کوتاه نشود و مغایرت‌گیری برگشتی‌ها
+        // را ببیند (withVoided).
+        static::addGlobalScope('not_voided', function ($query) {
+            // پیش از اجرای مایگریشن موج صف، ستون هنوز نیست و خود
+            // مایگریشن‌های قدیمی فروش را می‌خوانند.
+            static $columnKnown = false;
+            if (! $columnKnown) {
+                $columnKnown = \Illuminate\Support\Facades\Schema::hasColumn('sales', 'voided_at');
+                if (! $columnKnown) {
+                    return;
+                }
+            }
+            $query->whereNull('sales.voided_at');
+        });
+
         // The batch's shortfall is derived from every row's bread count,
         // so any edit to one of them can leave it wrong. Only on update
         // and delete: a new row arrives through SaleRecorder, which is the
@@ -251,6 +273,12 @@ class Sale extends Model
      * held — a temporary debt against the seller, separate from the
      * customer-owed debt above, until it's reconciled or written off.
      */
+    /** فروش‌های برگشت‌خورده هم دیده شوند؛ فقط برای مغایرت‌گیری و حسابرسی. */
+    public function scopeWithVoided($query)
+    {
+        return $query->withoutGlobalScope('not_voided');
+    }
+
     public function scopeShortfallOutstanding($query)
     {
         return $query->where('shortfall_count', '>', 0)

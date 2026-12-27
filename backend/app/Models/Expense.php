@@ -82,6 +82,7 @@ class Expense extends Model
         'bank_fee_source_type',
         'bank_fee_source_id',
         'note',
+        'receipt_photo_path',
     ];
 
     /**

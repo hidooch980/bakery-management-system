@@ -25,6 +25,8 @@ import 'share_split_section.dart';
 import 'sales_breakdown_section.dart';
 import 'seller_debts_section.dart';
 import 'reports/report_links.dart';
+import '../shared/smart_finance_screen.dart';
+import '../shared/nanino_reconciliation_screen.dart';
 import 'supplier_debts_section.dart';
 
 /// درآمد، هزینه و سود در بازه انتخاب‌شده.
@@ -183,6 +185,37 @@ class _AdminFinanceTabState extends State<AdminFinanceTab> {
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
             children: [
+              // گزارش کامل مالی و مغایرت نانینو، یک لمس از بالای مالی.
+              Row(children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    key: const ValueKey('finance-open-smart'),
+                    onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => SmartFinanceScreen(
+                                api: widget.api,
+                                currency: widget.bakery?.currency))),
+                    icon: const Icon(Icons.trending_up_rounded,
+                        size: IconSize.button),
+                    label: const Text('سود و زیان کامل'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('finance-open-nanino'),
+                    onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => NaninoReconciliationScreen(
+                                api: widget.api,
+                                currency: widget.bakery?.currency))),
+                    icon: const Icon(Icons.point_of_sale_rounded,
+                        size: IconSize.button),
+                    label: const Text('مغایرت نانینو'),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 16),
               Wrap(spacing: 8, runSpacing: 8, children: [
                 for (final range in _Range.values)
                   ChoiceChip(
@@ -363,32 +396,37 @@ class _AdminFinanceTabState extends State<AdminFinanceTab> {
                   ReportLinkItem(
                     reportKey: 'card-system',
                     title: 'کارتخوان و سامانه',
-                    subtitle: 'سهمیه، نان کارتخوانِ ثبت‌شده و رقم سامانه، هر ۱۰ روز کنار هم',
+                    subtitle:
+                        'سهمیه، نان کارتخوانِ ثبت‌شده و رقم سامانه، هر ۱۰ روز کنار هم',
                     icon: Icons.credit_card_rounded,
                   ),
                   ReportLinkItem(
                     reportKey: 'cashflow',
                     title: 'پول و پیش‌بینی',
-                    subtitle: 'بانک، صندوق، وام و بدهی‌ها امروز و پیش‌بینی نقدینگی',
+                    subtitle:
+                        'بانک، صندوق، وام و بدهی‌ها امروز و پیش‌بینی نقدینگی',
                     icon: Icons.account_balance_rounded,
                     ignoresPeriod: true,
                   ),
                   ReportLinkItem(
                     reportKey: 'summary',
                     title: 'خلاصهٔ دوره',
-                    subtitle: 'درآمد، هزینه، سود، فروش، آرد و بازده با مقایسه با دورهٔ قبل',
+                    subtitle:
+                        'درآمد، هزینه، سود، فروش، آرد و بازده با مقایسه با دورهٔ قبل',
                     icon: Icons.insights_rounded,
                   ),
                   ReportLinkItem(
                     reportKey: 'income',
                     title: 'گزارش درآمد',
-                    subtitle: 'از کجا پول آمد: نان به نوع پرداخت، آرد و درآمد متفرقه',
+                    subtitle:
+                        'از کجا پول آمد: نان به نوع پرداخت، آرد و درآمد متفرقه',
                     icon: Icons.trending_up_rounded,
                   ),
                   ReportLinkItem(
                     reportKey: 'expenses',
                     title: 'گزارش هزینه‌ها',
-                    subtitle: 'هزینه به دسته و بازه؛ برداشت مالک جدا از هزینهٔ نانوایی',
+                    subtitle:
+                        'هزینه به دسته و بازه؛ برداشت مالک جدا از هزینهٔ نانوایی',
                     icon: Icons.receipt_long_rounded,
                   ),
                 ],
