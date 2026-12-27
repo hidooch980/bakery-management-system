@@ -15,6 +15,7 @@ import '../../widgets/bank_fee_field.dart';
 import '../../widgets/common.dart';
 import '../../widgets/pos_device_batch_sheet.dart';
 import '../../widgets/pos_device_report_card.dart';
+import '../../widgets/power_outage_card.dart';
 import '../../widgets/role_home_scaffold.dart';
 import '../../widgets/smart_overview_card.dart';
 import '../shared/smart_finance_screen.dart';
@@ -37,6 +38,7 @@ class OwnerHomeTab extends StatefulWidget {
 
 class _OwnerHomeTabState extends State<OwnerHomeTab> {
   late Future<OwnerHome> _home;
+  int _reloadSeq = 0;
 
   @override
   void initState() {
@@ -45,6 +47,7 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
   }
 
   void _reload() => setState(() {
+        _reloadSeq++;
         _home = widget.api.ownerHome();
       });
 
@@ -72,6 +75,10 @@ class _OwnerHomeTabState extends State<OwnerHomeTab> {
                   _approveRequest(context, r, snapshot.data!.currency),
               onRequestReject: (r) => _rejectRequest(context, r),
               onPosAlert: () => _openCardSystem(context),
+              powerOutageCard: PowerOutageCard(
+                key: ValueKey('power-outage-$_reloadSeq'),
+                api: widget.api,
+              ),
               smartCard: SmartOverviewCard(
                 api: widget.api,
                 onOpenFinance: () => Navigator.of(context).push(
@@ -343,6 +350,7 @@ class OwnerHomeView extends StatelessWidget {
       this.onRequestApprove,
       this.onRequestReject,
       this.onPosAlert,
+      this.powerOutageCard,
       this.smartCard,
       this.onQuickRecord,
       this.onPosRecord,
@@ -355,6 +363,9 @@ class OwnerHomeView extends StatelessWidget {
   final void Function(OwnerStaffRequest r)? onRequestApprove;
   final void Function(OwnerStaffRequest r)? onRequestReject;
   final VoidCallback? onPosAlert;
+
+  /// کارت وضعیت و ساعت خاموشی برق؛ زیر ردیف «امروز» و بالای «ثبت سریع».
+  final Widget? powerOutageCard;
 
   /// کارت پیش‌بینی و هشدار هوشمند؛ زیر ارقام اصلی خانه می‌نشیند.
   final Widget? smartCard;
@@ -384,6 +395,10 @@ class OwnerHomeView extends StatelessWidget {
                       style:
                           theme.textTheme.bodyMedium?.copyWith(color: muted))),
             ]),
+        if (powerOutageCard != null) ...[
+          const SizedBox(height: 10),
+          powerOutageCard!,
+        ],
         if (onQuickRecord != null) ...[
           const SizedBox(height: 12),
           _QuickRecordSection(

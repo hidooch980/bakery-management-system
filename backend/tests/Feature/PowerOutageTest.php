@@ -1,0 +1,282 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Bakery;
+use App\Models\PowerOutageSchedule;
+use App\Models\User;
+use Carbon\Carbon;
+use Database\Seeders\BakerySeeder;
+use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+/**
+ * آزمون‌های وضعیت و ساعت خاموشی برق مناطق در صفحهٔ اصلی مدیر.
+ */
+class PowerOutageTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+
+    private User $seller;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(RolesAndPermissionsSeeder::class);
+        $this->seed(BakerySeeder::class);
+        $this->travelTo(Carbon::parse('2026-12-27 12:30:00', 'Asia/Tehran'));
+
+        $this->admin = User::factory()->create(['is_active' => true]);
+        $this->admin->assignRole('admin');
+
+        $this->seller = User::factory()->create(['is_active' => true]);
+        $this->seller->assignRole('seller');
+    }
+
+    public function test_حالت_پیش‌فرض_هیدوچ_و_سیب_را_بررسی‌نشده_برمی‌گرداند(): void
+    {
+        $response = $this->actingAs($this->admin)
+            ->getJson('/api/v1/power-outages');
+
+        $response->assertOk()
+            ->assertJsonPath('data.has_outage_today', false)
+            ->assertJsonPath('data.all_normal_today', false)
+            ->assertJsonPath('data.last_checked_at', null)
+            ->assertJsonCount(2, 'data.areas')
+            ->assertJsonPath('data.areas.0.area_key', 'hidooch')
+            ->assertJsonPath('data.areas.0.area_name', 'شهر هیدوچ')
+            ->assertJsonPath('data.areas.0.bill_id', '7077112309126')
+            ->assertJsonPath('data.areas.0.status', 'unknown')
+            ->assertJsonPath('data.areas.0.is_today', false)
+            ->assertJsonPath('data.areas.1.area_key', 'sib')
+            ->assertJsonPath('data.areas.1.area_name', 'شهر سیب')
+            ->assertJsonPath('data.areas.1.bill_id', '7112797409128')
+            ->assertJsonPath('data.areas.1.status', 'unknown')
+            ->assertJsonPath('data.areas.1.is_today', false);
+    }
+
+    public function test_ثبت_خاموشی_برای_هیدوچ_و_عادی_برای_سیب_هشدار_امروز_را_فعال_می‌کند(): void
+    {
+        $this->actingAs($this->admin)
+            ->putJson('/api/v1/power-outages/hidooch', [
+                'status' => 'scheduled',
+                'start_time' => '14:00',
+                'end_time' => '16:00',
+                'reason' => 'مدیریت بار شبکه',
+            ])
+            ->assertOk();
+
+        $response = $this->actingAs($this->admin)
+            ->putJson('/api/v1/power-outages/sib', [
+                'status' => 'normal',
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.has_outage_today', true)
+            ->assertJsonPath('data.all_normal_today', false)
+            ->assertJsonPath('data.areas.0.area_key', 'hidooch')
+            ->assertJsonPath('data.areas.0.status', 'scheduled')
+            ->assertJsonPath('data.areas.0.start_time', '14:00')
+            ->assertJsonPath('data.areas.0.end_time', '16:00')
+            ->assertJsonPath('data.areas.0.reason', 'مدیریت بار شبکه')
+            ->assertJsonPath('data.areas.0.is_today', true)
+            ->assertJsonPath('data.areas.1.area_key', 'sib')
+            ->assertJsonPath('data.areas.1.status', 'normal')
+            ->assertJsonPath('data.areas.1.is_today', false);
+
+        $this->assertNotNull($response->json('data.last_checked_at'));
+    }
+
+    public function test_ثبت_هر_دو_منطقه_به_عنوان_عادی_حالت_همه_عادی_را_فعال_می‌کند(): void
+    {
+        $this->actingAs($this->admin)
+            ->putJson('/api/v1/power-outages/hidooch', ['status' => 'normal'])
+            ->assertOk();
+
+        $response = $this->actingAs($this->admin)
+            ->putJson('/api/v1/power-outages/sib', ['status' => 'normal']);
+
+        $response->assertOk()
+            ->assertJsonPath('data.has_outage_today', false)
+            ->assertJsonPath('data.all_normal_today', true);
+    }
+
+    public function test_اعتبارسنجی_بازه_زمانی_نامعتبر_و_وضعیت_غلط_را_رد_می‌کند(): void
+    {
+        // ساعت پایان کوچک‌تر یا مساوی ساعت شروع.
+        $this->actingAs($this->admin)
+            ->putJson('/api/v1/power-outages/hidooch', [
+                'status' => 'scheduled',
+                'start_time' => '16:00',
+                'end_time' => '14:00',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['end_time']);
+
+        // ساعت پایان مساوی ساعت شروع.
+        $this->actingAs($this->admin)
+            ->putJson('/api/v1/power-outages/hidooch', [
+                'status' => 'scheduled',
+                'start_time' => '14:00',
+                'end_time' => '14:00',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['end_time']);
+
+        // وضعیت نامعتبر.
+        $this->actingAs($this->admin)
+            ->putJson('/api/v1/power-outages/hidooch', [
+                'status' => 'blackout_invalid',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['status']);
+
+        // نبودن ساعت شروع و پایان در حالت برنامه‌ریزی‌شده.
+        $this->actingAs($this->admin)
+            ->putJson('/api/v1/power-outages/hidooch', [
+                'status' => 'scheduled',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['start_time', 'end_time']);
+    }
+
+    public function test_خاموشی_ثبت‌شده_برای_دیروز_امروز_را_فعال_نمی‌کند(): void
+    {
+        $yesterday = Carbon::now('Asia/Tehran')->subDay()->toDateString();
+
+        $this->actingAs($this->admin)
+            ->putJson('/api/v1/power-outages/hidooch', [
+                'status' => 'scheduled',
+                'outage_date' => $yesterday,
+                'start_time' => '10:00',
+                'end_time' => '12:00',
+            ])
+            ->assertOk();
+
+        $response = $this->actingAs($this->admin)
+            ->getJson('/api/v1/power-outages');
+
+        $response->assertOk()
+            ->assertJsonPath('data.has_outage_today', false)
+            ->assertJsonPath('data.all_normal_today', false)
+            ->assertJsonPath('data.areas.0.is_today', false)
+            ->assertJsonPath('data.areas.0.status', 'unknown');
+    }
+
+    public function test_جداسازی_نانوایی_اجازه_خواندن_یا_تغییر_داده_نانوایی_دیگر_را_نمی‌دهد(): void
+    {
+        // ثبت خاموشی در نانوایی اول.
+        $this->actingAs($this->admin)
+            ->putJson('/api/v1/power-outages/hidooch', [
+                'status' => 'scheduled',
+                'start_time' => '15:00',
+                'end_time' => '17:00',
+            ])
+            ->assertOk();
+
+        // ساخت نانوایی دوم و مدیر آن.
+        $bakeryB = Bakery::create([
+            'name' => 'نانوایی دوم',
+            'slug' => 'bakery-b-outage',
+            'is_active' => true,
+        ]);
+
+        $adminB = User::factory()->create([
+            'bakery_id' => $bakeryB->id,
+            'is_active' => true,
+        ]);
+        $adminB->assignRole('admin');
+
+        // مدیر نانوایی دوم نباید خاموشی نانوایی اول را ببیند.
+        $responseB = $this->actingAs($adminB)->getJson('/api/v1/power-outages');
+        $responseB->assertOk()
+            ->assertJsonPath('data.has_outage_today', false)
+            ->assertJsonPath('data.areas.0.status', 'unknown');
+
+        // تغییر در نانوایی دوم نباید رکورد نانوایی اول را عوض کند.
+        $this->actingAs($adminB)
+            ->putJson('/api/v1/power-outages/hidooch', ['status' => 'normal'])
+            ->assertOk();
+
+        $this->assertSame(
+            'scheduled',
+            PowerOutageSchedule::withoutGlobalScope('bakery')
+                ->where('bakery_id', $this->admin->bakery_id)
+                ->where('area_key', 'hidooch')
+                ->value('status')
+        );
+    }
+
+    public function test_فروشنده_بدون_مجوز_گزارش_به_مسیرهای_خاموشی_دسترسی_ندارد(): void
+    {
+        $this->actingAs($this->seller)
+            ->getJson('/api/v1/power-outages')
+            ->assertForbidden();
+
+        $this->actingAs($this->seller)
+            ->putJson('/api/v1/power-outages/hidooch', ['status' => 'normal'])
+            ->assertForbidden();
+    }
+
+    public function test_تازه‌سازی_بدون_توکن_پیام_روشن_فارسی_برمی‌گرداند(): void
+    {
+        config()->set('services.bargheman.token', null);
+
+        $response = $this->actingAs($this->admin)
+            ->postJson('/api/v1/power-outages/refresh');
+
+        $response->assertOk()
+            ->assertJsonPath('refreshed', false)
+            ->assertJsonStructure(['data' => ['areas'], 'refreshed', 'message']);
+
+        $this->assertStringContainsString('برق من', (string) $response->json('message'));
+    }
+
+    public function test_تازه‌سازی_با_توکن_پاسخ_برق_من_را_پارس_می‌کند(): void
+    {
+        config()->set('services.bargheman.token', 'test-token-123');
+        config()->set('services.bargheman.url', 'https://uiapi.saapa.ir/api/ebills/PlannedBlackoutsReport');
+
+        Http::fake(function ($request) {
+            $billId = $request['bill_id'] ?? null;
+            if ($billId === '7077112309126') {
+                return Http::response([
+                    'status' => 200,
+                    'data' => [
+                        [
+                            'outage_start_time' => '14:00',
+                            'outage_stop_time' => '16:00',
+                            'reason_outage' => 'برنامه مدیریت مصرف',
+                        ],
+                    ],
+                ], 200);
+            }
+
+            return Http::response([
+                'status' => 200,
+                'data' => [],
+            ], 200);
+        });
+
+        $response = $this->actingAs($this->admin)
+            ->postJson('/api/v1/power-outages/refresh');
+
+        $response->assertOk()
+            ->assertJsonPath('refreshed', true)
+            ->assertJsonPath('data.has_outage_today', true)
+            ->assertJsonPath('data.all_normal_today', false)
+            ->assertJsonPath('data.areas.0.area_key', 'hidooch')
+            ->assertJsonPath('data.areas.0.status', 'scheduled')
+            ->assertJsonPath('data.areas.0.start_time', '14:00')
+            ->assertJsonPath('data.areas.0.end_time', '16:00')
+            ->assertJsonPath('data.areas.0.source', 'bargheman')
+            ->assertJsonPath('data.areas.1.area_key', 'sib')
+            ->assertJsonPath('data.areas.1.status', 'normal')
+            ->assertJsonPath('data.areas.1.source', 'bargheman');
+    }
+}

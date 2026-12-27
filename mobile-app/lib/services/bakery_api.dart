@@ -16,6 +16,7 @@ import '../models/stock_count.dart';
 import '../models/today_answer.dart';
 import '../models/owner_home.dart';
 import '../models/pos_device_report.dart';
+import '../models/power_outage.dart';
 import '../models/flour_sale.dart';
 import '../models/ledger_entry.dart';
 import '../models/seller_account.dart';
@@ -2738,5 +2739,41 @@ class BakeryApi {
     return ((body['data'] as Map<String, dynamic>?)?['closed'] as num?)
             ?.toInt() ??
         0;
+  }
+
+  // --------------------------------------------------- وضعیت خاموشی برق
+
+  /// دریافت وضعیت و ساعت خاموشی برق مناطق (هیدوچ و سیب).
+  Future<PowerOutageOverview> getPowerOutages() async {
+    final body = await _client.getCached('/power-outages');
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return PowerOutageOverview.fromJson(data);
+  }
+
+  /// ثبت یا به‌روزرسانی دستی وضعیت خاموشی برق یک منطقه.
+  Future<PowerOutageOverview> updatePowerOutage({
+    required String areaKey,
+    required String status,
+    String? outageDate,
+    String? startTime,
+    String? endTime,
+    String? reason,
+  }) async {
+    final body = await _client.put('/power-outages/$areaKey', {
+      'status': status,
+      if (outageDate != null && outageDate.isNotEmpty)
+        'outage_date': outageDate,
+      if (startTime != null && startTime.isNotEmpty) 'start_time': startTime,
+      if (endTime != null && endTime.isNotEmpty) 'end_time': endTime,
+      if (reason != null && reason.isNotEmpty) 'reason': reason,
+    });
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return PowerOutageOverview.fromJson(data);
+  }
+
+  /// درخواست استعلام زندهٔ خاموشی برق از سامانه «برق من».
+  Future<PowerOutageRefreshResult> refreshPowerOutages() async {
+    final body = await _client.post('/power-outages/refresh');
+    return PowerOutageRefreshResult.fromJson(body);
   }
 }

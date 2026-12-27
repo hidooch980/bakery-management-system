@@ -1,0 +1,211 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:bakery_app/models/power_outage.dart';
+import 'package:bakery_app/widgets/power_outage_card.dart';
+
+Widget _host(Widget child) => MaterialApp(
+      theme: ThemeData.dark(useMaterial3: true),
+      home: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+            body: Padding(padding: const EdgeInsets.all(16), child: child)),
+      ),
+    );
+
+PowerOutageOverview _alertOverview() => PowerOutageOverview.fromJson({
+      'has_outage_today': true,
+      'all_normal_today': false,
+      'last_checked_at': '2026-12-27T13:00:00+03:30',
+      'server_now': '2026-12-27T12:40:00+03:30',
+      'areas': [
+        {
+          'area_key': 'hidooch',
+          'area_name': 'شهر هیدوچ',
+          'bill_id': '7077112309126',
+          'status': 'scheduled',
+          'outage_date': '2026-12-27',
+          'start_time': '14:00',
+          'end_time': '16:00',
+          'reason': 'مدیریت بار',
+          'source': 'manual',
+          'checked_at': '2026-12-27T13:00:00+03:30',
+          'is_today': true,
+        },
+        {
+          'area_key': 'sib',
+          'area_name': 'شهر سیب',
+          'bill_id': '7112797409128',
+          'status': 'normal',
+          'outage_date': null,
+          'start_time': null,
+          'end_time': null,
+          'reason': null,
+          'source': 'manual',
+          'checked_at': '2026-12-27T13:00:00+03:30',
+          'is_today': false,
+        },
+      ],
+    });
+
+PowerOutageOverview _normalOverview() => PowerOutageOverview.fromJson({
+      'has_outage_today': false,
+      'all_normal_today': true,
+      'last_checked_at': '2026-12-27T13:00:00+03:30',
+      'server_now': '2026-12-27T13:05:00+03:30',
+      'areas': [
+        {
+          'area_key': 'hidooch',
+          'area_name': 'شهر هیدوچ',
+          'bill_id': '7077112309126',
+          'status': 'normal',
+          'source': 'manual',
+          'checked_at': '2026-12-27T13:00:00+03:30',
+          'is_today': false,
+        },
+        {
+          'area_key': 'sib',
+          'area_name': 'شهر سیب',
+          'bill_id': '7112797409128',
+          'status': 'normal',
+          'source': 'manual',
+          'checked_at': '2026-12-27T13:00:00+03:30',
+          'is_today': false,
+        },
+      ],
+    });
+
+PowerOutageOverview _unknownOverview() => PowerOutageOverview.fromJson({
+      'has_outage_today': false,
+      'all_normal_today': false,
+      'last_checked_at': null,
+      'server_now': '2026-12-27T13:00:00+03:30',
+      'areas': [
+        {
+          'area_key': 'hidooch',
+          'area_name': 'شهر هیدوچ',
+          'bill_id': '7077112309126',
+          'status': 'unknown',
+          'source': 'manual',
+          'checked_at': null,
+          'is_today': false,
+        },
+        {
+          'area_key': 'sib',
+          'area_name': 'شهر سیب',
+          'bill_id': '7112797409128',
+          'status': 'unknown',
+          'source': 'manual',
+          'checked_at': null,
+          'is_today': false,
+        },
+      ],
+    });
+
+void main() {
+  group('کارت وضعیت و ساعت خاموشی برق', () {
+    testWidgets('حالت هشدار ساعت خاموشی و شمارش معکوس زنده را نشان می‌دهد',
+        (tester) async {
+      await tester.pumpWidget(_host(PowerOutageCard(
+        initialData: _alertOverview(),
+        nowOverride: DateTime(2026, 12, 27, 12, 40),
+      )));
+
+      expect(find.text('خاموشی برق امروز'), findsOneWidget);
+      expect(find.text('آخرین بررسی ۱۳:۰۰'), findsOneWidget);
+      expect(find.text('شهر هیدوچ'), findsOneWidget);
+      expect(find.text('۱۴:۰۰ تا ۱۶:۰۰'), findsOneWidget);
+      expect(find.text('۱ ساعت و ۲۰ دقیقه دیگر'), findsOneWidget);
+      expect(find.text('شهر سیب'), findsOneWidget);
+      expect(find.text('بدون خاموشی'), findsOneWidget);
+    });
+
+    testWidgets('شمارش معکوس حالت در حال خاموشی و پایان یافته را درست نشان می‌دهد',
+        (tester) async {
+      await tester.pumpWidget(_host(PowerOutageCard(
+        initialData: _alertOverview(),
+        nowOverride: DateTime(2026, 12, 27, 14, 30),
+      )));
+      expect(find.text('در حال خاموشی'), findsOneWidget);
+
+      await tester.pumpWidget(_host(PowerOutageCard(
+        initialData: _alertOverview(),
+        nowOverride: DateTime(2026, 12, 27, 16, 15),
+      )));
+      expect(find.text('پایان یافته'), findsOneWidget);
+    });
+
+    testWidgets('حالت عادی نوار تک‌ردیفی سبز را نشان می‌دهد', (tester) async {
+      await tester.pumpWidget(_host(PowerOutageCard(
+        initialData: _normalOverview(),
+      )));
+
+      expect(
+        find.text('وضعیت برق: عادی — هیدوچ و سیب بدون خاموشی'),
+        findsOneWidget,
+      );
+      expect(find.text('بررسی ۱۳:۰۰'), findsOneWidget);
+    });
+
+    testWidgets('حالت بررسی‌نشده نوار خنثی بدون دادهٔ جعلی نشان می‌دهد',
+        (tester) async {
+      await tester.pumpWidget(_host(PowerOutageCard(
+        initialData: _unknownOverview(),
+      )));
+
+      expect(find.text('وضعیت برق: بررسی نشده'), findsOneWidget);
+      expect(find.text('ثبت یا بررسی'), findsOneWidget);
+    });
+
+    testWidgets('لمس کارت برگهٔ جزئیات را باز می‌کند و منطقه را به‌روز می‌کند',
+        (tester) async {
+      var updatedArea = '';
+      var updatedStatus = '';
+
+      await tester.pumpWidget(_host(PowerOutageCard(
+        initialData: _unknownOverview(),
+        onUpdate: ({
+          required String areaKey,
+          required String status,
+          String? startTime,
+          String? endTime,
+          String? reason,
+        }) async {
+          updatedArea = areaKey;
+          updatedStatus = status;
+          return _normalOverview();
+        },
+        onRefresh: () async => PowerOutageRefreshResult(
+          overview: _unknownOverview(),
+          refreshed: false,
+          message: 'نیاز به تنظیم توکن برق من دارد.',
+        ),
+      )));
+
+      await tester.tap(find.text('وضعیت برق: بررسی نشده'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('وضعیت خاموشی برق'), findsOneWidget);
+      expect(find.text('شناسه قبض: ۷۰۷۷۱۱۲۳۰۹۱۲۶'), findsOneWidget);
+      expect(find.text('شناسه قبض: ۷۱۱۲۷۹۷۴۰۹۱۲۸'), findsOneWidget);
+
+      await tester.tap(find.text('به‌روزرسانی از برق من'));
+      await tester.pumpAndSettle();
+      expect(find.text('نیاز به تنظیم توکن برق من دارد.'), findsOneWidget);
+
+      await tester.tap(find.text('بدون خاموشی امروز').first);
+      await tester.pumpAndSettle();
+
+      expect(updatedArea, 'hidooch');
+      expect(updatedStatus, 'normal');
+
+      // بستن برگه و بررسی به‌روز شدن کارت خانه.
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('وضعیت برق: عادی — هیدوچ و سیب بدون خاموشی'),
+        findsOneWidget,
+      );
+    });
+  });
+}
