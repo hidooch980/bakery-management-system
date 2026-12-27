@@ -12,8 +12,8 @@ import '../../widgets/common.dart';
 
 /// مغایرت کارتخوان نانینو (پیش‌نمایش تأییدشده): عکس گزارش دستگاه،
 /// خواندن خودکار مبلغ و تعداد با امکان اصلاح دستی پیش از ثبت، مقایسه
-/// با فروش کارتی ثبت‌شدهٔ فروشنده، اختلاف و علت، رتبهٔ فروشنده‌ها و
-/// تأیید مدیر و بستن شیفت. عکس پیش از ارسال فشرده می‌شود.
+/// با فروش کارتی ثبت‌شده (کل نانوایی یا فروشندهٔ انتخابی) برای روز هدف،
+/// اختلاف و علت، رتبهٔ فروشنده‌ها و تأیید مدیر و بستن شیفت.
 class NaninoReconciliationScreen extends StatefulWidget {
   const NaninoReconciliationScreen(
       {super.key, required this.api, this.currency});
@@ -29,30 +29,49 @@ class NaninoReconciliationScreen extends StatefulWidget {
 class _NaninoReconciliationScreenState
     extends State<NaninoReconciliationScreen> {
   final _deviceAmount = TextEditingController();
+  final _breadCount = TextEditingController();
   final _deviceCount = TextEditingController();
   final _reason = TextEditingController();
 
   String? _photoPath;
   bool _reading = false;
   bool _closing = false;
+  bool _loadingCard = false;
   String? _readWarning;
+
+  late DateTime _reportDate;
+  double _breadPriceToman = 0;
 
   late Future<List<SellerPerformanceEntry>> _performance;
 
-  /// فروش کارتی ثبت‌شدهٔ امروز و تعدادش، برای مقایسه با دستگاه.
+  /// فروش کارتی ثبت‌شدهٔ روز انتخابی و تعداد تراکنشش، از سرور.
   double _recordedCardAmount = 0;
+  int _recordedCardBreadCount = 0;
   int _recordedCardCount = 0;
   SellerPerformanceEntry? _seller;
   int _shownSellers = 10;
 
   Currency get _unit => widget.currency ?? Currency.toman;
 
+  DateTime _yesterday() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day)
+        .subtract(const Duration(days: 1));
+  }
+
+  bool get _canStepForward {
+    final next = _reportDate.add(const Duration(days: 1));
+    final max = _yesterday();
+    return !next.isAfter(max);
+  }
+
   @override
   void initState() {
     super.initState();
+    _reportDate = _yesterday();
     _performance = widget.api.sellersPerformance();
-    _loadRecordedCard();
-    for (final c in [_deviceAmount, _deviceCount]) {
+    _bootstrap();
+    for (final c in [_deviceAmount, _breadCount, _deviceCount]) {
       c.addListener(() => setState(() {}));
     }
   }
@@ -60,45 +79,88 @@ class _NaninoReconciliationScreenState
   @override
   void dispose() {
     _deviceAmount.dispose();
+    _breadCount.dispose();
     _deviceCount.dispose();
     _reason.dispose();
     super.dispose();
   }
 
-  Future<void> _loadRecordedCard() async {
+  Future<void> _bootstrap() async {
     try {
-      final today = await widget.api.todaySales();
-      final card = today.sales
-          .where((sale) => sale.paymentType.apiValue == 'card')
-          .toList();
+      final status = await widget.api.posDeviceStatus();
       if (!mounted) return;
+      final max = _yesterday();
+      final target = DateTime(
+        status.targetDate.year,
+        status.targetDate.month,
+        status.targetDate.day,
+      );
       setState(() {
-        _recordedCardAmount =
-            card.fold<double>(0, (sum, sale) => sum + (sale.amount ?? 0));
-        _recordedCardCount = card.length;
+        _reportDate = target.isAfter(max) ? max : target;
+        _breadPriceToman = status.breadPrice;
       });
     } on ApiException {
-      // مقایسه بدون این رقم هم با ورود دستی ممکن است؛ خطا در فهرست
-      // فروشنده‌ها گفته می‌شود.
+      // با پیش‌فرض دیروز ادامه می‌دهد.
     }
+    await _loadRecordedCard();
+  }
+
+  Future<void> _loadRecordedCard() async {
+    if (mounted) setState(() => _loadingCard = true);
+    try {
+      final summary = await widget.api.posDeviceCardSummary(
+        date: _reportDate,
+        sellerId: _seller?.sellerId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _recordedCardAmount = summary.amount;
+        _recordedCardBreadCount = summary.breadCount;
+        _recordedCardCount = summary.transactions;
+      });
+    } on ApiException {
+      // در صورت خطای شبکه، ورود دستی همچنان باز می‌ماند.
+    } finally {
+      if (mounted) setState(() => _loadingCard = false);
+    }
+  }
+
+  void _stepDate(int deltaDays) {
+    final candidate = _reportDate.add(Duration(days: deltaDays));
+    final max = _yesterday();
+    if (candidate.isAfter(max)) return;
+    setState(() => _reportDate = candidate);
+    _loadRecordedCard();
+  }
+
+  void _selectSeller(SellerPerformanceEntry? seller) {
+    if (_seller?.sellerId == seller?.sellerId) return;
+    setState(() => _seller = seller);
+    _loadRecordedCard();
   }
 
   double get _deviceAmountToman =>
       MoneyFormat.toToman(MoneyFormat.parseInput(_deviceAmount.text) ?? 0,
           currency: _unit);
+  int get _breadCountValue =>
+      int.tryParse(latinDigits(_breadCount.text.trim())) ?? 0;
   int get _deviceCountValue =>
       int.tryParse(latinDigits(_deviceCount.text.trim())) ?? 0;
 
-  NaninoReconciliation? get _reconciliation {
-    final seller = _seller;
-    if (seller == null) return null;
-    return NaninoReconciliation(
-      deviceAmount: _deviceAmountToman,
-      deviceCount: _deviceCountValue,
-      recordedCardAmount: _recordedCardAmount,
-      recordedCardCount: _recordedCardCount,
-    );
+  int get _effectiveBreadCount {
+    if (_breadCountValue > 0) return _breadCountValue;
+    if (_deviceAmountToman > 0 && _breadPriceToman > 0) {
+      return (_deviceAmountToman / _breadPriceToman).round();
+    }
+    return 0;
   }
+
+  NaninoReconciliation get _reconciliation => NaninoReconciliation(
+        deviceAmount: _deviceAmountToman,
+        deviceCount: _deviceCountValue,
+        recordedCardAmount: _recordedCardAmount,
+        recordedCardCount: _recordedCardCount,
+      );
 
   Future<void> _pickPhoto(ImageSource source) async {
     final picked = await ImagePicker().pickImage(
@@ -116,10 +178,11 @@ class _NaninoReconciliationScreenState
     try {
       final parsed = await widget.api.parsePosDevicePhoto(picked.path);
       if (!mounted) return;
+      var dateChanged = false;
       setState(() {
         _readWarning = parsed.warning;
         if (parsed.breadCount != null) {
-          _deviceCount.text = '${parsed.breadCount}';
+          _breadCount.text = '${parsed.breadCount}';
         }
         // مبلغ دستگاه از عکس: کل پرداختی ریال است و به واحد نمایش برمی‌گردد.
         final totalRial = parsed.totalPaidRial;
@@ -127,11 +190,26 @@ class _NaninoReconciliationScreenState
           final toman = totalRial / Currency.rial.multiplier;
           _deviceAmount.text = MoneyFormat.plain(toman, currency: _unit);
         }
+        if (parsed.reportDate != null) {
+          final max = _yesterday();
+          final d = DateTime(
+            parsed.reportDate!.year,
+            parsed.reportDate!.month,
+            parsed.reportDate!.day,
+          );
+          if (!d.isAfter(max)) {
+            _reportDate = d;
+            dateChanged = true;
+          }
+        }
         if (parsed.breadCount == null && totalRial == null) {
           _readWarning ??=
               'از عکس چیزی خوانده نشد؛ مبلغ و تعداد را دستی وارد کنید.';
         }
       });
+      if (dateChanged) {
+        await _loadRecordedCard();
+      }
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => _readWarning =
@@ -143,26 +221,26 @@ class _NaninoReconciliationScreenState
   }
 
   Future<void> _closeShift() async {
-    final seller = _seller;
     final rec = _reconciliation;
-    if (seller == null || rec == null) {
-      showMessage(context, 'فروشنده را انتخاب کنید.', isError: true);
+    if (_deviceAmountToman <= 0 &&
+        _effectiveBreadCount <= 0 &&
+        _deviceCountValue <= 0) {
+      showMessage(context, 'مبلغ یا تعداد نان/تراکنش دستگاه را وارد کنید.',
+          isError: true);
       return;
     }
-    if (_deviceAmountToman <= 0 && _deviceCountValue <= 0) {
-      showMessage(context, 'مبلغ یا تعداد دستگاه را وارد کنید.', isError: true);
-      return;
-    }
+    final scopeLabel = _seller == null ? 'کل نانوایی' : _seller!.name;
+    final dateLabel = persianDigits(JalaliFormat.longDate(_reportDate));
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('تأیید و بستن شیفت'),
         content: Text(
           rec.matched
-              ? 'مغایرتی نیست. شیفت ${seller.name} بسته شود؟'
+              ? 'مغایرتی نیست. گزارش $dateLabel برای $scopeLabel تأیید و بسته شود؟'
               : 'اختلاف ${persianDigits(MoneyFormat.format(rec.amountDifference, currency: _unit))} '
                   'و ${persianDigits('${rec.countDifference}')} تراکنش هست. '
-                  'با همین اختلاف شیفت ${seller.name} بسته شود؟',
+                  'با همین اختلاف گزارش $dateLabel برای $scopeLabel بسته شود؟',
         ),
         actions: [
           TextButton(
@@ -176,18 +254,17 @@ class _NaninoReconciliationScreenState
     );
     if (confirmed != true || !mounted) return;
 
-    if (_deviceCountValue <= 0) {
-      showMessage(context, 'تعداد تراکنش دستگاه را وارد کنید.', isError: true);
-      return;
-    }
     setState(() => _closing = true);
     try {
-      // گزارش دستگاه با عکس روی همان سند روزانه ثبت و بعد با تأیید
-      // مدیر بسته می‌شود؛ مغایرت را سرور هم حساب و نگه می‌دارد.
+      // گزارش دستگاه روی روز هدف (قبل از امروز) ثبت و با تأیید مدیر
+      // بسته می‌شود؛ مبلغ و تعداد تراکنش جدا از تعداد نان فرستاده می‌شوند.
       final report = await widget.api.submitPosDeviceReport(
-        date: DateTime.now(),
-        breadCount: _deviceCountValue,
+        date: _reportDate,
+        breadCount: _effectiveBreadCount,
         charityToman: 0,
+        deviceAmountToman: _deviceAmountToman > 0 ? _deviceAmountToman : null,
+        transactionCount: _deviceCountValue > 0 ? _deviceCountValue : null,
+        sellerId: _seller?.sellerId,
         photoPath: _photoPath,
         note: _reason.text.trim().isEmpty
             ? rec.probableCause
@@ -218,12 +295,48 @@ class _NaninoReconciliationScreenState
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
         children: [
-          Text(
-            persianDigits(
-                '${JalaliFormat.longDate(DateTime.now())} — پایان شیفت'),
-            style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                children: [
+                  IconButton(
+                    key: const ValueKey('nanino-prev-day'),
+                    tooltip: 'روز قبل',
+                    onPressed: () => _stepDate(-1),
+                    icon: const Icon(Icons.chevron_right_rounded),
+                  ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Text(
+                          persianDigits(JalaliFormat.longDate(_reportDate)),
+                          key: const ValueKey('nanino-report-date'),
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                        Text(
+                          _seller == null
+                              ? 'مقایسه با کل فروش کارتی نانوایی'
+                              : 'مقایسه با فروش کارتی ${_seller!.name}',
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('nanino-next-day'),
+                    tooltip: 'روز بعد',
+                    onPressed: _canStepForward ? () => _stepDate(1) : null,
+                    icon: const Icon(Icons.chevron_left_rounded),
+                  ),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Card(
             clipBehavior: Clip.antiAlias,
             child: InkWell(
@@ -290,20 +403,30 @@ class _NaninoReconciliationScreenState
             Text(_readWarning!, style: TextStyle(color: AppColors.attention)),
           ],
           const SizedBox(height: 16),
+          TextField(
+            key: const ValueKey('nanino-device-amount'),
+            controller: _deviceAmount,
+            keyboardType: TextInputType.number,
+            inputFormatters: const [GroupedAmountInputFormatter()],
+            decoration: InputDecoration(
+                labelText: 'مبلغ دستگاه (${_unit.label})'),
+          ),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
                 child: TextField(
-                  controller: _deviceAmount,
+                  key: const ValueKey('nanino-bread-count'),
+                  controller: _breadCount,
                   keyboardType: TextInputType.number,
-                  inputFormatters: const [GroupedAmountInputFormatter()],
-                  decoration: InputDecoration(
-                      labelText: 'مبلغ دستگاه (${_unit.label})'),
+                  decoration:
+                      const InputDecoration(labelText: 'تعداد نان دستگاه'),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: TextField(
+                  key: const ValueKey('nanino-tx-count'),
                   controller: _deviceCount,
                   keyboardType: TextInputType.number,
                   decoration:
@@ -313,10 +436,20 @@ class _NaninoReconciliationScreenState
             ],
           ),
           const SizedBox(height: 20),
-          Text('عملکرد و رتبهٔ فروشنده‌ها',
-              style: theme.textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('محدودهٔ مقایسه و عملکرد فروشنده‌ها',
+                  style: theme.textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w800)),
+              if (_seller != null)
+                TextButton(
+                  onPressed: () => _selectSeller(null),
+                  child: const Text('کل نانوایی'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
           FutureBuilder<List<SellerPerformanceEntry>>(
             future: _performance,
             builder: (context, snapshot) {
@@ -353,7 +486,9 @@ class _NaninoReconciliationScreenState
                             : BorderSide.none,
                       ),
                       child: ListTile(
-                        onTap: () => setState(() => _seller = seller),
+                        onTap: () => _selectSeller(
+                          _seller?.sellerId == seller.sellerId ? null : seller,
+                        ),
                         leading: CircleAvatar(
                           child: Text(persianDigits('${seller.rank ?? '—'}')),
                         ),
@@ -378,25 +513,31 @@ class _NaninoReconciliationScreenState
               );
             },
           ),
-          if (rec != null) ...[
-            const SizedBox(height: 12),
-            _row('مبلغ دستگاه', _money(rec.deviceAmount)),
-            _row('فروش کارتی ثبت‌شده', _money(rec.recordedCardAmount)),
-            _row(
-              'اختلاف',
-              _money(rec.amountDifference),
-              color: rec.matched ? AppColors.moneyIn : theme.colorScheme.error,
+          const SizedBox(height: 12),
+          if (_loadingCard)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: LinearProgressIndicator(),
             ),
-            _row('علت احتمالی', persianDigits(rec.probableCause),
-                color: rec.matched ? AppColors.moneyIn : AppColors.attention),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _reason,
-              decoration: const InputDecoration(
-                labelText: 'دلیل اختلاف (نسیه، برگشت، فروش ثبت‌نشده…)',
-              ),
+          _row('مبلغ دستگاه', _money(rec.deviceAmount)),
+          _row(
+            'فروش کارتی ثبت‌شده',
+            '${_money(rec.recordedCardAmount)} (${persianDigits('$_recordedCardBreadCount')} نان · ${persianDigits('$_recordedCardCount')} تراکنش)',
+          ),
+          _row(
+            'اختلاف',
+            _money(rec.amountDifference),
+            color: rec.matched ? AppColors.moneyIn : theme.colorScheme.error,
+          ),
+          _row('علت احتمالی', persianDigits(rec.probableCause),
+              color: rec.matched ? AppColors.moneyIn : AppColors.attention),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _reason,
+            decoration: const InputDecoration(
+              labelText: 'دلیل اختلاف (نسیه، برگشت، فروش ثبت‌نشده…)',
             ),
-          ],
+          ),
           const SizedBox(height: 20),
           FilledButton(
             key: const ValueKey('nanino-close-shift'),

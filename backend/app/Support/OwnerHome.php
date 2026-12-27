@@ -13,6 +13,7 @@ use App\Models\DoughEntry;
 use App\Models\FlourAllocationPeriod;
 use App\Models\Holiday;
 use App\Models\InventoryItem;
+use App\Models\LeaveRequest;
 use App\Models\SalaryPaymentRequest;
 use App\Models\Sale;
 use App\Models\SettlementRequest;
@@ -819,6 +820,53 @@ final class OwnerHome
                     'reason_label' => $reasonLabel,
                     'requester_name' => $requester,
                     'target_name' => $r->user->name,
+                ],
+            ];
+        }
+
+        // ۵. درخواست‌های مرخصی در انتظار
+        $leaves = LeaveRequest::query()
+            ->where('status', 'pending')
+            ->with('user:id,name')
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($leaves as $r) {
+            if (! $r->user) {
+                continue;
+            }
+            $fromDisplay = AppCalendar::date($r->from_date);
+            $toDisplay = AppCalendar::date($r->to_date);
+            $dateRange = $fromDisplay === $toDisplay
+                ? $fromDisplay
+                : "{$fromDisplay} تا {$toDisplay}";
+            $time = self::relativeTime($r->created_at, $now);
+            $subParts = array_values(array_filter([
+                filled($r->reason) ? '«'.trim((string) $r->reason).'»' : null,
+                $time !== '' ? $time : null,
+            ]));
+
+            $items[] = [
+                'type' => 'leave',
+                'type_label' => 'مرخصی',
+                'id' => $r->id,
+                'user_id' => $r->user_id,
+                'title' => $r->user->name,
+                'amount' => null,
+                'amount_toman' => null,
+                'amount_label' => $dateRange,
+                'subtitle' => implode(' · ', $subParts),
+                'note' => $r->reason,
+                'time_label' => $time,
+                'created_at' => $r->created_at?->toIso8601String(),
+                'sort_ts' => $r->created_at?->getTimestamp() ?? 0,
+                'primary_action_label' => 'تأیید',
+                'meta' => [
+                    'from_date' => $r->from_date->toDateString(),
+                    'to_date' => $r->to_date->toDateString(),
+                    'from_display' => $fromDisplay,
+                    'to_display' => $toDisplay,
                 ],
             ];
         }

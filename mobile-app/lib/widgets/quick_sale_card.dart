@@ -38,11 +38,15 @@ class QuickSaleCard extends StatefulWidget {
 class _QuickSaleCardState extends State<QuickSaleCard> {
   static const _counts = [1, 2, 4, 10];
   static const _lastSaleLabelKey = 'quick_sale_last_label';
+  static const _lastSaleIdKey = 'quick_sale_last_id';
+  static const _lastSaleDateKey = 'quick_sale_last_date';
 
   int _count = 2;
   String _payment = 'cash';
   bool _saving = false;
   bool _hasLastSale = false;
+  int? _lastSaleId;
+  String? _lastSaleDate;
   String? _lastSaleLabel;
 
   final _search = TextEditingController();
@@ -60,12 +64,44 @@ class _QuickSaleCardState extends State<QuickSaleCard> {
     _restoreLastSale();
   }
 
-  Future<void> _restoreLastSale() async {
+  String _todayKey() {
+    final now = DateTime.now();
+    final m = now.month.toString().padLeft(2, '0');
+    final d = now.day.toString().padLeft(2, '0');
+    return '${now.year}-$m-$d';
+  }
+
+  Future<void> _clearLastSale() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_lastSaleLabelKey);
+    await prefs.remove(_lastSaleIdKey);
+    await prefs.remove(_lastSaleDateKey);
     if (!mounted) return;
     setState(() {
-      _lastSaleLabel = prefs.getString(_lastSaleLabelKey);
-      _hasLastSale = _lastSaleLabel != null;
+      _hasLastSale = false;
+      _lastSaleId = null;
+      _lastSaleDate = null;
+      _lastSaleLabel = null;
+    });
+  }
+
+  Future<void> _restoreLastSale() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedDate = prefs.getString(_lastSaleDateKey);
+    final savedId = prefs.getInt(_lastSaleIdKey);
+    final savedLabel = prefs.getString(_lastSaleLabelKey);
+    if (savedDate != _todayKey() || savedId == null || savedLabel == null) {
+      await prefs.remove(_lastSaleLabelKey);
+      await prefs.remove(_lastSaleIdKey);
+      await prefs.remove(_lastSaleDateKey);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _lastSaleId = savedId;
+      _lastSaleDate = savedDate;
+      _lastSaleLabel = savedLabel;
+      _hasLastSale = true;
     });
   }
 
@@ -112,20 +148,30 @@ class _QuickSaleCardState extends State<QuickSaleCard> {
     }
     setState(() => _saving = true);
     try {
-      final queued = await widget.api.quickSale(
+      final result = await widget.api.quickSaleWithId(
         breadCount: _count,
         paymentType: _payment,
         customerId: _payment == 'credit' ? _customer?.id : null,
       );
+      final queued = result.queued;
       final label =
           '$_count نان — ${MoneyFormat.format(_amount, currency: _unit)}';
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_lastSaleLabelKey, label);
+      if (!queued && result.saleId != null) {
+        final today = _todayKey();
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_lastSaleLabelKey, label);
+        await prefs.setInt(_lastSaleIdKey, result.saleId!);
+        await prefs.setString(_lastSaleDateKey, today);
+        if (mounted) {
+          setState(() {
+            _hasLastSale = true;
+            _lastSaleId = result.saleId;
+            _lastSaleDate = today;
+            _lastSaleLabel = label;
+          });
+        }
+      }
       if (!mounted) return;
-      setState(() {
-        _hasLastSale = true;
-        _lastSaleLabel = label;
-      });
       showMessage(
           context,
           queued
@@ -141,28 +187,37 @@ class _QuickSaleCardState extends State<QuickSaleCard> {
 
   Future<void> _undo() async {
     if (!_hasLastSale) return;
+    if (_lastSaleDate != _todayKey() || _lastSaleId == null) {
+      await _clearLastSale();
+      if (mounted) {
+        showMessage(context, 'فقط فروش‌های امروز قابل برگشت سریع‌اند.',
+            isError: true);
+      }
+      return;
+    }
     final reason = await showDialog<String>(
       context: context,
       builder: (_) => _ReasonDialog(label: _lastSaleLabel ?? 'آخرین فروش'),
     );
     if (reason == null || reason.trim().isEmpty || !mounted) return;
     try {
-      final queued = await widget.api.undoLastSale(reason: reason.trim());
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_lastSaleLabelKey);
+      await widget.api.undoLastSale(
+        reason: reason.trim(),
+        saleId: _lastSaleId,
+      );
+      await _clearLastSale();
       if (!mounted) return;
-      setState(() {
-        _hasLastSale = false;
-        _lastSaleLabel = null;
-      });
-      showMessage(
-          context,
-          queued
-              ? 'برگشت فروش ثبت شد و در صف ارسال است.'
-              : 'آخرین فروش برگشت خورد.');
+      showMessage(context, 'آخرین فروش برگشت خورد.');
       widget.onChanged?.call();
     } on ApiException catch (e) {
-      if (mounted) showMessage(context, e.message, isError: true);
+      if (!mounted) return;
+      showMessage(
+        context,
+        e.isConnectivityError
+            ? 'برگشت فروش فقط در حالت آنلاین ممکن است؛ اینترنت را وصل کنید.'
+            : e.message,
+        isError: true,
+      );
     }
   }
 

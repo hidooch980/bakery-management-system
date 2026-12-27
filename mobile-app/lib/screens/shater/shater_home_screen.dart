@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../models/bakery.dart';
+import '../../providers/auth_provider.dart';
 import '../../models/chane_board.dart';
 import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
@@ -25,9 +27,12 @@ import '../shared/settings_screen.dart';
 /// Attendance and pay moved behind «حساب من» in the bar with everyone
 /// else's.
 class ShaterHomeScreen extends StatefulWidget {
-  const ShaterHomeScreen({super.key, required this.api});
+  const ShaterHomeScreen({super.key, required this.api, this.canRecordDough});
 
   final BakeryApi api;
+
+  /// اختیاری (برای تست): اگر داده نشود از مجوز کاربر جاری خوانده می‌شود.
+  final bool? canRecordDough;
 
   @override
   State<ShaterHomeScreen> createState() => _ShaterHomeScreenState();
@@ -68,6 +73,16 @@ class _ShaterHomeScreenState extends State<ShaterHomeScreen> {
       _reload();
     } on ApiException catch (e) {
       if (mounted) showMessage(context, e.message, isError: true);
+    }
+  }
+
+  bool _canRecordDough(BuildContext context) {
+    if (widget.canRecordDough != null) return widget.canRecordDough!;
+    try {
+      return Provider.of<AuthProvider>(context).user?.can('record-dough') ??
+          false;
+    } on ProviderNotFoundException {
+      return false;
     }
   }
 
@@ -181,21 +196,24 @@ class _ShaterHomeScreenState extends State<ShaterHomeScreen> {
         ChaneComparison(board: board),
         const SizedBox(height: 16),
         _Today(board: board),
-        const SizedBox(height: 20),
-        FilledButton(
-          key: const ValueKey('shater-new-dough'),
-          onPressed: _newDough,
-          style: FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 17),
-            backgroundColor: AppColors.signalFor(Theme.of(context).brightness),
-            foregroundColor: AppColors.onSignal,
-            textStyle: Theme.of(context)
-                .textTheme
-                .titleMedium
-                ?.copyWith(fontWeight: FontWeight.w800),
+        if (_canRecordDough(context)) ...[
+          const SizedBox(height: 20),
+          FilledButton(
+            key: const ValueKey('shater-new-dough'),
+            onPressed: _newDough,
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 17),
+              backgroundColor:
+                  AppColors.signalFor(Theme.of(context).brightness),
+              foregroundColor: AppColors.onSignal,
+              textStyle: Theme.of(context)
+                  .textTheme
+                  .titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            child: const Text('+ ثبت خمیر جدید'),
           ),
-          child: const Text('+ ثبت خمیر جدید'),
-        ),
+        ],
       ],
     );
   }
