@@ -70,7 +70,7 @@ class OfflineSyncController extends Controller
         $seen = OfflineSyncItem::query()->where('uuid', $uuid)->first();
         if ($seen !== null) {
             $same = $seen->type === $type
-                && json_encode($seen->payload) === json_encode($payload);
+                && $this->canonicalJson($seen->payload ?? []) === $this->canonicalJson($payload);
 
             return [
                 'uuid' => $uuid,
@@ -149,5 +149,26 @@ class OfflineSyncController extends Controller
             'result_id' => $resultId,
             'message' => $message,
         ];
+    }
+
+    /**
+     * مرتب‌سازی بازگشتی کلیدهای آرایه برای مقایسهٔ پایدار بین MariaDB و MySQL 8
+     * (MySQL ستون JSON را با ترتیب کلیدهای استاندارد ذخیره می‌کند).
+     */
+    private function canonicalJson(mixed $value): string
+    {
+        return json_encode($this->sortKeysRecursively($value)) ?: '';
+    }
+
+    private function sortKeysRecursively(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+        if (! array_is_list($value)) {
+            ksort($value);
+        }
+
+        return array_map(fn ($v) => $this->sortKeysRecursively($v), $value);
     }
 }

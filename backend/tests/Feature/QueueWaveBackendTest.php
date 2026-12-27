@@ -216,6 +216,15 @@ class QueueWaveBackendTest extends TestCase
         $this->assertSame('duplicate', $again['status']);
         $this->assertSame(1, ChaneEntry::count());
 
+        // همان محتوا با ترتیب کلید متفاوت (مثل خروجی ستون JSON در MySQL 8) همچنان تکراری است، نه تعارض.
+        $reordered = $item;
+        $reordered['payload'] = array_reverse($item['payload'], true);
+        $againReordered = $this->actingAs($this->seller)
+            ->postJson('/api/v1/offline/sync', ['items' => [$reordered]])
+            ->assertOk()->json('data.results.0');
+        $this->assertSame('duplicate', $againReordered['status']);
+        $this->assertSame(1, ChaneEntry::count());
+
         // همان شناسه با محتوای دیگر: تعارض، نه بازنویسی بی‌صدا.
         $changed = $item;
         $changed['payload']['chane_count'] = 900;
