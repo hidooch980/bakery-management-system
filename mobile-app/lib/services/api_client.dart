@@ -628,7 +628,9 @@ class ApiClient {
       if (isSyncItem(item)) {
         // دستهٔ پیوستهٔ موردهای همگام‌سازی، به همان ترتیب ثبت.
         final batch = <QueuedRequest>[];
-        while (index < items.length && isSyncItem(items[index])) {
+        while (index < items.length &&
+            isSyncItem(items[index]) &&
+            batch.length < maxOfflineSyncBatchSize) {
           batch.add(items[index]);
           index++;
         }

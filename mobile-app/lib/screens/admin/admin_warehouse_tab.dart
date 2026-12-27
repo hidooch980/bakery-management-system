@@ -15,6 +15,7 @@ import '../shared/deliveries_screen.dart';
 import '../shared/purchase_sheet.dart';
 import 'admin_home_screen.dart';
 import 'diesel_section.dart';
+import 'materials_screen.dart';
 import 'reports/report_links.dart';
 import 'monthly_quota_button.dart';
 import 'inventory_entries_sheet.dart';
@@ -171,6 +172,21 @@ class _AdminWarehouseTabState extends State<AdminWarehouseTab> {
                   subtitle: 'سهمیه، باک و گردش ماهانهٔ سوخت',
                   icon: Icons.local_gas_station_outlined,
                   builder: (_) => DieselSection(api: widget.api)),
+              Card(
+                margin: const EdgeInsets.only(top: 10),
+                child: ListTile(
+                  key: const ValueKey('warehouse-materials-entry'),
+                  leading: const Icon(Icons.inventory_2_outlined),
+                  title: const Text('مواد اولیه و ورود آرد'),
+                  subtitle: const Text('آرد، نمک، خمیرمایه و ثبت ورود آرد به کیسه'),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: () => Navigator.of(context)
+                      .push(MaterialPageRoute(
+                        builder: (_) => MaterialsScreen(api: widget.api),
+                      ))
+                      .then((_) => _reload()),
+                ),
+              ),
               const SizedBox(height: 12),
               AdminSection(
                 title: 'موجودی انبار',

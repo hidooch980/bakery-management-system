@@ -311,6 +311,12 @@ class _QuickSaleCardState extends State<QuickSaleCard> {
                         ? c.name
                         : '${c.name} — ${persianDigits(c.phone!)}'),
                     selected: _customer?.id == c.id,
+                    side: BorderSide(
+                      color: _customer?.id == c.id
+                          ? AppColors.signalFor(theme.brightness)
+                          : theme.colorScheme.outlineVariant,
+                      width: _customer?.id == c.id ? 2 : 1,
+                    ),
                     onSelected: (_) => setState(() => _customer = c),
                   ),
               ],
@@ -345,12 +351,13 @@ class _QuickSaleCardState extends State<QuickSaleCard> {
     final theme = Theme.of(context);
     final selected = _count == count;
     return Card(
+      key: ValueKey('quick-sale-count-$count'),
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Corner.card),
         side: selected
             ? BorderSide(color: AppColors.signalFor(theme.brightness), width: 2)
-            : BorderSide.none,
+            : BorderSide(color: theme.colorScheme.outlineVariant, width: 1),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(Corner.card),
@@ -376,12 +383,13 @@ class _QuickSaleCardState extends State<QuickSaleCard> {
     final theme = Theme.of(context);
     final selected = _payment == value;
     return Card(
+      key: ValueKey('quick-sale-payment-$value'),
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Corner.card),
         side: selected
             ? BorderSide(color: AppColors.signalFor(theme.brightness), width: 2)
-            : BorderSide.none,
+            : BorderSide(color: theme.colorScheme.outlineVariant, width: 1),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(Corner.card),

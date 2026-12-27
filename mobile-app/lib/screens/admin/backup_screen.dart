@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import '../../utils/json.dart';
 
 import '../../services/api_client.dart';
+import '../../models/smart_finance.dart';
 import '../../services/bakery_api.dart';
+import '../../utils/formatters.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
@@ -31,6 +33,8 @@ class BackupScreen extends StatefulWidget {
 class _BackupScreenState extends State<BackupScreen> {
   late Future<Map<String, dynamic>> _future;
   bool _running = false;
+  bool _testingRestore = false;
+  BackupRestoreTestResult? _restoreResult;
 
   @override
   void initState() {
@@ -57,6 +61,27 @@ class _BackupScreenState extends State<BackupScreen> {
       showMessage(context, e.message, isError: true);
     } finally {
       if (mounted) setState(() => _running = false);
+    }
+  }
+
+  Future<void> _testRestore() async {
+    setState(() => _testingRestore = true);
+    try {
+      final result = await widget.api.restoreTestBackup();
+      if (!mounted) return;
+      setState(() => _restoreResult = result);
+      showMessage(context, result.message, isError: !result.ok);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _restoreResult = BackupRestoreTestResult(
+            ok: false,
+            message: e.message,
+            tables: 0,
+            bytes: 0,
+          ));
+      showMessage(context, e.message, isError: true);
+    } finally {
+      if (mounted) setState(() => _testingRestore = false);
     }
   }
 
@@ -111,6 +136,28 @@ class _BackupScreenState extends State<BackupScreen> {
                     minimumSize: const Size.fromHeight(52),
                   ),
                 ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  key: const ValueKey('backup-restore-test'),
+                  onPressed: _testingRestore ? null : _testRestore,
+                  icon: _testingRestore
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.verified_user_outlined),
+                  label: Text(_testingRestore
+                      ? 'در حال آزمایش پشتیبان…'
+                      : 'تست بازیابی پشتیبان'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                ),
+                if (_restoreResult != null) ...[
+                  const SizedBox(height: 12),
+                  _RestoreResultCard(result: _restoreResult!),
+                ],
                 const SizedBox(height: 20),
                 _RecentList(status: status),
               ],
@@ -334,6 +381,64 @@ class _Note extends StatelessWidget {
             ),
             if (onRetry != null)
               TextButton(onPressed: onRetry, child: const Text('دوباره')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RestoreResultCard extends StatelessWidget {
+  const _RestoreResultCard({required this.result});
+
+  final BackupRestoreTestResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final tone = result.ok ? AppColors.moneyIn : AppColors.moneyOut;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              result.ok
+                  ? Icons.check_circle_outline_rounded
+                  : Icons.error_outline_rounded,
+              color: tone,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    result.message,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: tone,
+                    ),
+                  ),
+                  if (result.file != null || result.tables > 0) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      persianDigits(
+                        [
+                          if (result.file != null) result.file!,
+                          if (result.tables > 0) '${result.tables} جدول',
+                          if (result.bytes > 0) _size(result.bytes),
+                        ].join(' • '),
+                      ),
+                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ],
         ),
       ),

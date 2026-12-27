@@ -476,6 +476,7 @@ class _NaninoReconciliationScreenState
                 children: [
                   for (final seller in sellers.take(_shownSellers))
                     Card(
+                      key: ValueKey('nanino-seller-${seller.sellerId}'),
                       margin: const EdgeInsets.only(bottom: 8),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(Corner.card),
@@ -483,7 +484,9 @@ class _NaninoReconciliationScreenState
                             ? BorderSide(
                                 color: AppColors.signalFor(theme.brightness),
                                 width: 2)
-                            : BorderSide.none,
+                            : BorderSide(
+                                color: theme.colorScheme.outlineVariant,
+                                width: 1),
                       ),
                       child: ListTile(
                         onTap: () => _selectSeller(
