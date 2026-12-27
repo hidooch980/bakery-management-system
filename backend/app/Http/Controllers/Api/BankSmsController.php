@@ -9,6 +9,7 @@ use App\Models\BankSms;
 use App\Models\BankSmsAccount;
 use App\Support\BankSmsBook;
 use App\Support\BankSmsMatcher;
+use App\Support\CurrentBakery;
 use App\Traits\ApiResponse;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -34,6 +35,12 @@ class BankSmsController extends Controller
     public function store(Request $request): JsonResponse
     {
         $this->ownerOnly($request);
+
+        // کارت‌به‌کارت را مدیر روشن می‌کند؛ خاموش یعنی هیچ پیامکی
+        // ثبت نمی‌شود، حتی اگر گوشی بفرستد.
+        if (! (CurrentBakery::get()?->card_to_card_enabled ?? false)) {
+            return $this->error('کارت‌به‌کارت خاموش است؛ مدیر باید آن را روشن کند.', 403);
+        }
 
         $data = $request->validate([
             'messages' => ['required', 'array', 'max:100'],

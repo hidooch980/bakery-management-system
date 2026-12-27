@@ -18,6 +18,8 @@ import '../../services/bakery_api.dart';
 import '../../widgets/attendance_card.dart';
 import '../../widgets/pay_card.dart';
 import '../../widgets/pos_device_report_card.dart';
+import '../../widgets/quick_sale_card.dart';
+import '../shared/requests_screen.dart';
 import '../../widgets/seller_account_card.dart';
 import '../../widgets/seller_ask.dart';
 import '../../widgets/seller_collections_card.dart';
@@ -40,9 +42,12 @@ import '../../theme/app_theme.dart';
 /// what the seller is answerable for — laid out the way the admin's screen
 /// already was.
 class SellerHomeScreen extends StatefulWidget {
-  const SellerHomeScreen({super.key, required this.api});
+  const SellerHomeScreen({super.key, required this.api, this.initialTab = 0});
 
   final BakeryApi api;
+
+  /// میانبر «فروش» صفحهٔ اصلی گوشی مستقیم روی تب فروش باز می‌کند.
+  final int initialTab;
 
   @override
   State<SellerHomeScreen> createState() => _SellerHomeScreenState();
@@ -158,6 +163,7 @@ class _SellerHomeScreenState extends State<SellerHomeScreen> {
     return RoleHomeScaffold(
       api: widget.api,
       bakery: _bakery,
+      initialTab: widget.initialTab,
       tabs: [
         HomeTab(
           label: 'خلاصه',
@@ -333,6 +339,25 @@ class _SellerHomeScreenState extends State<SellerHomeScreen> {
     final today = data.today;
 
     return [
+      // فروش سریع پیشخوان، بالای همه: تعداد، مبلغ بزرگ، ثبت با دو لمس.
+      QuickSaleCard(
+        api: widget.api,
+        bakery: _bakery,
+        readyBread: pending.fold<int>(0, (sum, c) => sum + c.chaneCount),
+        shiftBread: today.count,
+        onChanged: _reload,
+      ),
+      const SizedBox(height: 10),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton.icon(
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => PhoneOrderScreen(api: widget.api))),
+          icon: const Icon(Icons.phone_in_talk_outlined, size: IconSize.button),
+          label: const Text('سفارش تلفنی'),
+        ),
+      ),
+      const SizedBox(height: 10),
       // گزارش روز قبل دستگاه کارتخوان، یک ردیف مرتب بالای فروش.
       PosDeviceReportCard(api: widget.api, revision: _revision),
       // Kneading, shaping, flour and who is in today. Sections hide

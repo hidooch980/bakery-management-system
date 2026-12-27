@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/services.dart';
 
 import '../../models/delivery.dart';
@@ -20,8 +23,8 @@ class DeliveryFormScreen extends StatefulWidget {
   final BakeryApi api;
 
   static Future<bool> open(BuildContext context, BakeryApi api) async {
-    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
-        builder: (_) => DeliveryFormScreen(api: api)));
+    final saved = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(builder: (_) => DeliveryFormScreen(api: api)));
     return saved ?? false;
   }
 
@@ -42,6 +45,7 @@ class _DeliveryFormScreenState extends State<DeliveryFormScreen> {
   final _docket = TextEditingController();
   final Set<String> _acked = {};
   bool _saving = false;
+  String? _photoPath;
 
   @override
   void initState() {
@@ -63,12 +67,12 @@ class _DeliveryFormScreenState extends State<DeliveryFormScreen> {
 
   double _value(String key) =>
       double.tryParse(latinDigits(_controller(key).text.trim())
-              .replaceAll('٫', '.')
-              .replaceAll(',', '')) ??
-          0;
+          .replaceAll('٫', '.')
+          .replaceAll(',', '')) ??
+      0;
 
-  List<DeliveryCheck> _checks(DeliveryGood g) => deliveryChecks(g, _value(g.key),
-      docket: g.isDiesel ? _docket.text : '');
+  List<DeliveryCheck> _checks(DeliveryGood g) =>
+      deliveryChecks(g, _value(g.key), docket: g.isDiesel ? _docket.text : '');
 
   Future<void> _save(DeliveryOptions options) async {
     final filled = options.goods.where((g) => _value(g.key) > 0).toList();
@@ -81,7 +85,8 @@ class _DeliveryFormScreenState extends State<DeliveryFormScreen> {
     final open = [
       for (final g in filled)
         for (final c in _checks(g))
-          if (c.tone == CheckTone.warn && !_acked.contains('${g.key}:${c.kind}'))
+          if (c.tone == CheckTone.warn &&
+              !_acked.contains('${g.key}:${c.kind}'))
             '${g.name}: ${c.text}'
     ];
     if (open.isNotEmpty) {
@@ -105,19 +110,27 @@ class _DeliveryFormScreenState extends State<DeliveryFormScreen> {
 
     setState(() => _saving = true);
     try {
-      final result = await widget.api.recordDelivery(
-        bags: {
-          for (final g in filled.where((g) => !g.isDiesel)) g.key: _value(g.key)
-        },
-        litres: _value('diesel'),
-        docketNumber: _docket.text,
-      );
+      final bags = {
+        for (final g in filled.where((g) => !g.isDiesel)) g.key: _value(g.key)
+      };
+      final result = _photoPath != null
+          ? await widget.api.recordDeliveryWithPhoto(
+              bags: bags,
+              litres: _value('diesel'),
+              docketNumber: _docket.text,
+              photoPath: _photoPath!,
+            )
+          : await widget.api.recordDelivery(
+              bags: bags,
+              litres: _value('diesel'),
+              docketNumber: _docket.text,
+            );
       if (!mounted) return;
       showMessage(
           context,
-          result.queued
-              ? 'بدون اینترنت ذخیره شد — با وصل‌شدن ارسال می‌شود.'
-              : 'تحویل ثبت شد. قیمت را مدیر کامل می‌کند.');
+          (result.queued
+                  ? 'بدون اینترنت ذخیره شد — با وصل‌شدن ارسال می‌شود.'
+                  : 'تحویل ثبت شد. قیمت را مدیر کامل می‌کند.'));
       Navigator.of(context).pop(true);
     } on ApiException catch (e) {
       if (mounted) showMessage(context, e.message, isError: true);
@@ -150,8 +163,8 @@ class _DeliveryFormScreenState extends State<DeliveryFormScreen> {
             return ListView(padding: const EdgeInsets.all(20), children: [
               ErrorBox(
                   message: '${snapshot.error}',
-                  onRetry: () => setState(
-                      () => _options = widget.api.deliveryOptions())),
+                  onRetry: () =>
+                      setState(() => _options = widget.api.deliveryOptions())),
             ]);
           }
           return _form(context, snapshot.data!);
@@ -201,6 +214,29 @@ class _DeliveryFormScreenState extends State<DeliveryFormScreen> {
                   color: AppColors.attention, fontWeight: FontWeight.w700)),
         ]),
         const SizedBox(height: 10),
+        if (_photoPath != null) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(Corner.card),
+            child: Image.file(File(_photoPath!),
+                height: 140, width: double.infinity, fit: BoxFit.cover),
+          ),
+          const SizedBox(height: 8),
+        ],
+        OutlinedButton.icon(
+          onPressed: () async {
+            final picked = await ImagePicker().pickImage(
+              source: ImageSource.camera,
+              maxWidth: 1280,
+              imageQuality: 80,
+            );
+            if (picked != null && mounted) {
+              setState(() => _photoPath = picked.path);
+            }
+          },
+          icon: const Icon(Icons.photo_camera_outlined),
+          label: Text(_photoPath == null ? 'عکس رسید تحویل' : 'عکس تازه بگیر'),
+        ),
+        const SizedBox(height: 10),
         FilledButton(
           key: const ValueKey('delivery-save'),
           onPressed: _saving ? null : () => _save(options),
@@ -249,7 +285,8 @@ class _DeliveryFormScreenState extends State<DeliveryFormScreen> {
       key: ValueKey('delivery-${g.key}'),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             Container(
               width: 40,
@@ -262,20 +299,24 @@ class _DeliveryFormScreenState extends State<DeliveryFormScreen> {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(g.name,
-                    style: theme.textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w800)),
-                Text(g.subtitle,
-                    style: theme.textTheme.bodySmall?.copyWith(color: muted)),
-              ]),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(g.name,
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w800)),
+                    Text(g.subtitle,
+                        style:
+                            theme.textTheme.bodySmall?.copyWith(color: muted)),
+                  ]),
             ),
             SizedBox(
               width: 128,
               child: TextField(
                 key: ValueKey('qty-${g.key}'),
                 controller: controller,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9۰-۹.٫]'))
                 ],
@@ -307,7 +348,8 @@ class _DeliveryFormScreenState extends State<DeliveryFormScreen> {
                 key: ValueKey('last-${g.key}'),
                 visualDensity: VisualDensity.compact,
                 label: Text(faNumber(g.last!.quantity)),
-                tooltip: '${g.last!.dayLabel}، ${faNumber(g.last!.quantity)} ${g.unit}',
+                tooltip:
+                    '${g.last!.dayLabel}، ${faNumber(g.last!.quantity)} ${g.unit}',
                 onPressed: () => setState(() =>
                     controller.text = persianDigits(_plain(g.last!.quantity))),
               ),
@@ -338,9 +380,21 @@ class _DeliveryFormScreenState extends State<DeliveryFormScreen> {
     final key = '${g.key}:${c.kind}';
     final acked = _acked.contains(key);
     final (bg, fg, mark) = switch (c.tone) {
-      CheckTone.ok => (AppColors.success.withValues(alpha: 0.10), AppColors.success, '✓'),
-      CheckTone.warn => (AppColors.warning.withValues(alpha: 0.12), AppColors.warning, '!'),
-      CheckTone.note => (theme.colorScheme.surfaceContainerHighest, theme.colorScheme.onSurfaceVariant, '○'),
+      CheckTone.ok => (
+          AppColors.success.withValues(alpha: 0.10),
+          AppColors.success,
+          '✓'
+        ),
+      CheckTone.warn => (
+          AppColors.warning.withValues(alpha: 0.12),
+          AppColors.warning,
+          '!'
+        ),
+      CheckTone.note => (
+          theme.colorScheme.surfaceContainerHighest,
+          theme.colorScheme.onSurfaceVariant,
+          '○'
+        ),
     };
 
     return Container(
@@ -357,9 +411,11 @@ class _DeliveryFormScreenState extends State<DeliveryFormScreen> {
                 ?.copyWith(color: fg, fontWeight: FontWeight.w900)),
         const SizedBox(width: 8),
         Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(c.text,
-                style: theme.textTheme.bodySmall?.copyWith(color: fg, height: 1.7)),
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: fg, height: 1.7)),
             if (c.tone == CheckTone.warn && !acked)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -368,13 +424,16 @@ class _DeliveryFormScreenState extends State<DeliveryFormScreen> {
                     style: FilledButton.styleFrom(
                         visualDensity: VisualDensity.compact),
                     onPressed: () => setState(() => _acked.add(key)),
-                    child: Text(c.kind == 'duplicate' ? 'بله، بار تازه' : 'بله، درست است'),
+                    child: Text(c.kind == 'duplicate'
+                        ? 'بله، بار تازه'
+                        : 'بله، درست است'),
                   ),
                   TextButton(
                     style: TextButton.styleFrom(
                         visualDensity: VisualDensity.compact),
                     onPressed: () => setState(() => _controller(g.key).clear()),
-                    child: Text(c.kind == 'duplicate' ? 'نه، همان است' : 'اصلاح'),
+                    child:
+                        Text(c.kind == 'duplicate' ? 'نه، همان است' : 'اصلاح'),
                   ),
                 ]),
               ),

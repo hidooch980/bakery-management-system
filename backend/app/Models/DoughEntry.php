@@ -19,6 +19,7 @@ class DoughEntry extends Model
         'yeast_type',
         'status',
         'note',
+        'rest_minutes',
     ];
 
     /** Which yeast this batch was mixed with. */

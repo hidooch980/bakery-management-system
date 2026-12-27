@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:android_intent_plus/android_intent.dart';
+
+import '../../utils/formatters.dart';
 
 import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
@@ -33,6 +37,53 @@ class _CustomerDebtsSectionState extends State<CustomerDebtsSection> {
   final _writes = OneWrite();
 
   late Future<_Debts> _debts;
+
+  /// جستجو/فیلتر سند بدهی با نام یا مبلغ، و صفحه‌بندی فهرست بلند.
+  final _search = TextEditingController();
+  int _shown = 10;
+
+  /// مشتری‌هایی که همین نشست تسویه شدند؛ نشان «پرداخت شد» می‌گیرند.
+  final _paidIds = <int>{};
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  List<Map<String, dynamic>> _filtered(List<Map<String, dynamic>> all) {
+    final q = _search.text.trim();
+    if (q.isEmpty) return all;
+    final digits = latinDigits(q).replaceAll(RegExp(r'[^0-9]'), '');
+    return all.where((c) {
+      final name = '${c['name']}';
+      final amount = latinDigits('${c['amount_formatted']}')
+          .replaceAll(RegExp(r'[^0-9]'), '');
+      return name.contains(q) || (digits.isNotEmpty && amount.contains(digits));
+    }).toList();
+  }
+
+  /// اشتراک رسید بدهی با واتساپ/پیامک از راه اشتراک‌گذاری اندروید؛
+  /// اگر نشد، متن رسید کپی می‌شود تا دستی فرستاده شود.
+  Future<void> _shareReceipt(Map<String, dynamic> customer) async {
+    final paid = _paidIds.contains(customer['customer_id']);
+    final text = 'رسید بدهی نانوایی\n'
+        'مشتری: ${customer['name']}\n'
+        'مبلغ: ${customer['amount_formatted']}\n'
+        'تعداد فاکتور: ${customer['sale_count']} — ${customer['bread_count']} نان\n'
+        'از ${customer['oldest_date_display']}'
+        '${paid ? '\nپرداخت شد' : ''}';
+    try {
+      await AndroidIntent(
+        action: 'android.intent.action.SEND',
+        type: 'text/plain',
+        arguments: {'android.intent.extra.TEXT': text},
+      ).launchChooser('اشتراک رسید بدهی');
+    } on Object {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (mounted) showMessage(context, 'متن رسید کپی شد.');
+    }
+  }
 
   @override
   void initState() {
@@ -78,7 +129,8 @@ class _CustomerDebtsSectionState extends State<CustomerDebtsSection> {
       _writes.done(intent);
 
       if (!mounted) return;
-      showMessage(context, 'بدهی تسویه شد.');
+      setState(() => _paidIds.add(id));
+      showMessage(context, 'بدهی تسویه شد — پرداخت شد.');
       _reload();
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -127,13 +179,38 @@ class _CustomerDebtsSectionState extends State<CustomerDebtsSection> {
                 )
               : null,
           children: [
-            for (final customer in data.customers)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+              child: TextField(
+                controller: _search,
+                onChanged: (_) => setState(() => _shown = 10),
+                decoration: const InputDecoration(
+                  labelText: 'جستجوی بدهی (نام یا مبلغ)',
+                  prefixIcon: Icon(Icons.search_rounded),
+                  isDense: true,
+                ),
+              ),
+            ),
+            if (_filtered(data.customers).isEmpty)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(14, 12, 14, 0),
+                child: AdminRow(
+                    label: 'نتیجه', value: 'بدهی‌ای با این جستجو پیدا نشد'),
+              ),
+            for (final customer in _filtered(data.customers).take(_shown))
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
                 child: _DebtTile(
                   customer: customer,
+                  paid: _paidIds.contains(customer['customer_id']),
                   onSettle: () => _settle(customer),
+                  onShare: () => _shareReceipt(customer),
                 ),
+              ),
+            if (_filtered(data.customers).length > _shown)
+              TextButton(
+                onPressed: () => setState(() => _shown += 10),
+                child: const Text('نمایش بیشتر'),
               ),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
@@ -151,10 +228,17 @@ class _CustomerDebtsSectionState extends State<CustomerDebtsSection> {
 }
 
 class _DebtTile extends StatelessWidget {
-  const _DebtTile({required this.customer, required this.onSettle});
+  const _DebtTile({
+    required this.customer,
+    required this.onSettle,
+    required this.onShare,
+    this.paid = false,
+  });
 
   final Map<String, dynamic> customer;
   final VoidCallback onSettle;
+  final VoidCallback onShare;
+  final bool paid;
 
   @override
   Widget build(BuildContext context) {
@@ -189,12 +273,24 @@ class _DebtTile extends StatelessWidget {
                 ],
               ),
             ),
-            Text(
-              '${customer['amount_formatted']}',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.moneyOut,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '${customer['amount_formatted']}',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: paid ? AppColors.moneyIn : AppColors.moneyOut,
+                      ),
+                ),
+                if (paid)
+                  Chip(
+                    label: const Text('پرداخت شد'),
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: AppColors.moneyIn.withValues(alpha: 0.15),
+                    side: BorderSide.none,
                   ),
+              ],
             ),
           ],
         ),
@@ -202,9 +298,7 @@ class _DebtTile extends StatelessWidget {
         Row(
           children: [
             Icon(
-              overdue
-                  ? Icons.warning_amber_rounded
-                  : Icons.schedule_rounded,
+              overdue ? Icons.warning_amber_rounded : Icons.schedule_rounded,
               size: IconSize.inline,
               color: overdue ? AppColors.moneyOut : scheme.onSurfaceVariant,
             ),
@@ -222,8 +316,13 @@ class _DebtTile extends StatelessWidget {
                     ),
               ),
             ),
+            IconButton(
+              onPressed: onShare,
+              icon: const Icon(Icons.share_outlined, size: IconSize.row),
+              tooltip: 'اشتراک رسید بدهی',
+            ),
             TextButton(
-              onPressed: onSettle,
+              onPressed: paid ? null : onSettle,
               child: const Text('تسویه'),
             ),
           ],

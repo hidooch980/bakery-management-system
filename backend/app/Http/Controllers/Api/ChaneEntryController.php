@@ -45,6 +45,7 @@ class ChaneEntryController extends Controller
             // «چانه‌گیر»: کسی که چانه را گرفت، اگر با ثبت‌کننده فرق دارد.
             // خالی یعنی همان ثبت‌کننده؛ نسخه‌های قدیمی اپ آن را نمی‌فرستند.
             'chane_gir_id' => ['nullable', 'integer'],
+            'actual_chane_weight_kg' => ['nullable', 'numeric', 'min:0.01', 'max:5'],
         ]);
 
         $chaneGirId = isset($data['chane_gir_id']) ? (int) $data['chane_gir_id'] : null;
@@ -138,8 +139,20 @@ class ChaneEntryController extends Controller
             },
         );
 
+        if (isset($data['actual_chane_weight_kg'])) {
+            $entry->forceFill([
+                'actual_chane_weight_kg' => (float) $data['actual_chane_weight_kg'],
+            ])->saveQuietly();
+        }
+        $standardWeight = $formula->normalChaneWeightKg;
+        $deviation = isset($data['actual_chane_weight_kg']) && $standardWeight
+            ? round(((float) $data['actual_chane_weight_kg'] - $standardWeight) / $standardWeight * 100, 1)
+            : null;
+
         return $this->success([
             'entry' => $entry,
+            'actual_chane_weight_kg' => $data['actual_chane_weight_kg'] ?? null,
+            'weight_deviation_percent' => $deviation,
             // The weight that counts is the normal chane; nanino is reported
             // alongside it purely for comparison.
             'total_weight_kg' => round((float) $entry->normal_weight_kg, 2),

@@ -4,10 +4,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Persists the user's light/dark/system choice across launches.
 class ThemeProvider extends ChangeNotifier {
   static const _key = 'theme_mode';
+  static const _largeFontKey = 'large_font';
 
   ThemeMode _mode = ThemeMode.system;
+  bool _largeFont = false;
 
   ThemeMode get mode => _mode;
+
+  /// فونت بزرگ برای خواندن راحت‌تر کنار تنور؛ روی کل برنامه اعمال می‌شود.
+  bool get largeFont => _largeFont;
+  double get textScale => _largeFont ? 1.25 : 1.0;
 
   bool get isDark => _mode == ThemeMode.dark;
 
@@ -32,8 +38,17 @@ class ThemeProvider extends ChangeNotifier {
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
+    _largeFont = prefs.getBool(_largeFontKey) ?? false;
 
     notifyListeners();
+  }
+
+  Future<void> setLargeFont(bool value) async {
+    _largeFont = value;
+    notifyListeners();
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_largeFontKey, value);
   }
 
   Future<void> setMode(ThemeMode mode) async {

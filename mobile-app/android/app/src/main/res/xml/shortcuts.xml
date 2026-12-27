@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="sale"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_sale_short"
+        android:shortcutLongLabel="@string/shortcut_sale_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.bakery.bakery_app"
+            android:targetClass="com.bakery.bakery_app.MainActivity">
+            <extra android:name="shortcut" android:value="sale" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="chane"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_chane_short"
+        android:shortcutLongLabel="@string/shortcut_chane_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.bakery.bakery_app"
+            android:targetClass="com.bakery.bakery_app.MainActivity">
+            <extra android:name="shortcut" android:value="chane" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

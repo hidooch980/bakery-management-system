@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Console\Commands\RestoreTestBackup;
 use App\Http\Controllers\Controller;
 use App\Support\AppCalendar;
 use App\Traits\ApiResponse;
@@ -84,5 +85,15 @@ class BackupController extends Controller
             ['output' => $output],
             'پشتیبان گرفته شد.',
         );
+    }
+
+    /** تست بازگردانی تازه‌ترین پشتیبان، بدون دست‌زدن به پایگاه زنده. */
+    public function restoreTest(): JsonResponse
+    {
+        $result = RestoreTestBackup::test();
+
+        return $result['ok']
+            ? $this->success($result, $result['message'])
+            : $this->error($result['message'], 422, $result);
     }
 }

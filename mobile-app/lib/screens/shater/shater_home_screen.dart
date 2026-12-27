@@ -5,6 +5,9 @@ import '../../models/chane_board.dart';
 import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
 import '../../widgets/chane_comparison.dart';
+import '../../widgets/dough_rest_timer.dart';
+import '../../theme/app_theme.dart';
+import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
 import '../shared/me_screen.dart';
 import '../shared/settings_screen.dart';
@@ -51,6 +54,23 @@ class _ShaterHomeScreenState extends State<ShaterHomeScreen> {
     }
   }
 
+  Future<void> _newDough() async {
+    final bags = await showDialog<int>(
+      context: context,
+      builder: (_) => const _DoughBagsDialog(),
+    );
+    if (bags == null || bags <= 0 || !mounted) return;
+    try {
+      final queued = await widget.api.recordDough(bagCount: bags);
+      if (!mounted) return;
+      showMessage(context,
+          queued ? 'خمیر ثبت شد و در صف ارسال است.' : 'خمیر تازه ثبت شد.');
+      _reload();
+    } on ApiException catch (e) {
+      if (mounted) showMessage(context, e.message, isError: true);
+    }
+  }
+
   Future<void> _reload() async {
     setState(() => _board = widget.api.chaneBoard());
     await _board;
@@ -94,7 +114,9 @@ class _ShaterHomeScreenState extends State<ShaterHomeScreen> {
             if (snapshot.hasError) {
               return ListView(
                 padding: const EdgeInsets.all(20),
-                children: [ErrorBox(message: '${snapshot.error}', onRetry: _reload)],
+                children: [
+                  ErrorBox(message: '${snapshot.error}', onRetry: _reload)
+                ],
               );
             }
 
@@ -147,9 +169,33 @@ class _ShaterHomeScreenState extends State<ShaterHomeScreen> {
           ),
         ),
         const SizedBox(height: 26),
+        DoughRestTimer(api: widget.api),
+        const SizedBox(height: 16),
+        if (board.totalCount > 0) ...[
+          ChaneWeightDeviationRow(
+            averageWeightKg: board.totalWeightKg / board.totalCount,
+            standardWeightKg: _bakery?.normalChaneWeightKg,
+          ),
+          const SizedBox(height: 16),
+        ],
         ChaneComparison(board: board),
         const SizedBox(height: 16),
         _Today(board: board),
+        const SizedBox(height: 20),
+        FilledButton(
+          key: const ValueKey('shater-new-dough'),
+          onPressed: _newDough,
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 17),
+            backgroundColor: AppColors.signalFor(Theme.of(context).brightness),
+            foregroundColor: AppColors.onSignal,
+            textStyle: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          child: const Text('+ ثبت خمیر جدید'),
+        ),
       ],
     );
   }
@@ -174,7 +220,8 @@ class _Today extends StatelessWidget {
           children: [
             Text(
               'امروز — ${board.dateDisplay}',
-              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              style: theme.textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 12),
             _Row(label: 'چانهٔ عادی', value: '${board.normalCount}'),
@@ -221,6 +268,49 @@ class _Row extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _DoughBagsDialog extends StatefulWidget {
+  const _DoughBagsDialog();
+
+  @override
+  State<_DoughBagsDialog> createState() => _DoughBagsDialogState();
+}
+
+class _DoughBagsDialogState extends State<_DoughBagsDialog> {
+  final _bags = TextEditingController();
+
+  @override
+  void dispose() {
+    _bags.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final value = int.tryParse(latinDigits(_bags.text.trim()));
+    return AlertDialog(
+      title: const Text('ثبت خمیر جدید'),
+      content: TextField(
+        controller: _bags,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        decoration: const InputDecoration(labelText: 'تعداد کیسه آرد'),
+        onChanged: (_) => setState(() {}),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('انصراف')),
+        FilledButton(
+          onPressed: value == null || value <= 0
+              ? null
+              : () => Navigator.pop(context, value),
+          child: const Text('ثبت خمیر'),
+        ),
+      ],
     );
   }
 }

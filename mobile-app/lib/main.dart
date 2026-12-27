@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'services/error_log.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
@@ -42,8 +43,8 @@ void main() async {
   final previous = FlutterError.onError;
 
   FlutterError.onError = (details) {
-    ErrorLog.record(details.exception, stack: details.stack,
-        where: details.library);
+    ErrorLog.record(details.exception,
+        stack: details.stack, where: details.library);
     previous?.call(details);
   };
 
@@ -56,22 +57,22 @@ void main() async {
   };
 
   ErrorWidget.builder = (details) {
-    ErrorLog.record(details.exception, stack: details.stack,
-        where: 'هنگام رسم صفحه');
+    ErrorLog.record(details.exception,
+        stack: details.stack, where: 'هنگام رسم صفحه');
 
     return Padding(
-        padding: const EdgeInsets.all(16),
-        child: Text(
-          'این بخش نمایش داده نشد.\n${details.exception}',
-          textAlign: TextAlign.center,
-          textDirection: TextDirection.rtl,
-          // A colour, because this draws outside any theme: the widget
-          // it replaces is the one that failed, so there is no inherited
-          // style to fall back on and an uncoloured one can come out
-          // invisible on the dark screen the shop actually uses.
-          style: const TextStyle(fontSize: 12, color: Color(0xFFB00020)),
-        ),
-      );
+      padding: const EdgeInsets.all(16),
+      child: Text(
+        'این بخش نمایش داده نشد.\n${details.exception}',
+        textAlign: TextAlign.center,
+        textDirection: TextDirection.rtl,
+        // A colour, because this draws outside any theme: the widget
+        // it replaces is the one that failed, so there is no inherited
+        // style to fall back on and an uncoloured one can come out
+        // invisible on the dark screen the shop actually uses.
+        style: const TextStyle(fontSize: 12, color: Color(0xFFB00020)),
+      ),
+    );
   };
 
   // Off the request path, once, so the version header costs nothing per
@@ -114,7 +115,8 @@ class BakeryApp extends StatelessWidget {
         // is signed in, and the session does not watch the radio.
         ChangeNotifierProxyProvider<AuthProvider, ConnectionStatus>(
           create: (_) => ConnectionStatus(client)..start(),
-          update: (_, auth, connection) => connection!..onOnline = auth.warmCache,
+          update: (_, auth, connection) =>
+              connection!..onOnline = auth.warmCache,
         ),
       ],
       child: Consumer<ThemeProvider>(
@@ -134,7 +136,12 @@ class BakeryApp extends StatelessWidget {
           // The whole UI is Persian, so force RTL regardless of device locale.
           builder: (context, child) => Directionality(
             textDirection: TextDirection.rtl,
-            child: child ?? const SizedBox.shrink(),
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(theme.textScale),
+              ),
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
           home: AppGate(api: api),
         ),
@@ -145,13 +152,32 @@ class BakeryApp extends StatelessWidget {
 
 /// Sends the signed-in user to the screen that matches their role, and
 /// everyone else to the login screen.
-class AppGate extends StatelessWidget {
+class AppGate extends StatefulWidget {
   const AppGate({super.key, required this.api});
 
   final BakeryApi api;
 
   @override
+  State<AppGate> createState() => _AppGateState();
+}
+
+class _AppGateState extends State<AppGate> {
+  String? _shortcut;
+
+  @override
+  void initState() {
+    super.initState();
+    // میانبر صفحهٔ اصلی: فروش مستقیم روی تب فروش باز شود.
+    const MethodChannel('bakery/shortcut')
+        .invokeMethod<String>('getShortcut')
+        .then((value) {
+      if (mounted && value != null) setState(() => _shortcut = value);
+    }).catchError((_) => null);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final api = widget.api;
     final auth = context.watch<AuthProvider>();
 
     return AnimatedSwitcher(
@@ -167,7 +193,8 @@ class AppGate extends StatelessWidget {
               UserRole.doughMaker => DoughHomeScreen(api: api),
               UserRole.chaneGir => ChaneHomeScreen(api: api),
               UserRole.shater => ShaterHomeScreen(api: api),
-              UserRole.seller => SellerHomeScreen(api: api),
+              UserRole.seller => SellerHomeScreen(
+                  api: api, initialTab: _shortcut == 'sale' ? 1 : 0),
               _ => const _UnknownRoleScreen(),
             },
           ),
@@ -214,7 +241,8 @@ class _SplashScreen extends StatelessWidget {
             SizedBox(
               width: 28,
               height: 28,
-              child: CircularProgressIndicator(strokeWidth: 3, color: scheme.primary),
+              child: CircularProgressIndicator(
+                  strokeWidth: 3, color: scheme.primary),
             ),
           ],
         ),
@@ -237,7 +265,8 @@ class _UnknownRoleScreen extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(Icons.help_outline_rounded,
-                  size: IconSize.hero, color: Theme.of(context).colorScheme.error),
+                  size: IconSize.hero,
+                  color: Theme.of(context).colorScheme.error),
               const SizedBox(height: 20),
               Text(
                 'نقشی برای حساب شما تعریف نشده است',

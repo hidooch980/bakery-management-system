@@ -49,6 +49,9 @@ class Bakery extends Model
         'late_tier1_last_day',
         'late_tier1_amount',
         'late_tier2_amount',
+        'card_to_card_enabled',
+        'dough_rest_minutes',
+        'chane_weight_tolerance_percent',
     ];
 
     /**

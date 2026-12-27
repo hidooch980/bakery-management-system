@@ -31,7 +31,7 @@ class CustomerDebtController extends Controller
         $sales = Sale::query()
             ->outstanding()
             ->whereNotNull('customer_id')
-            ->with('customer:id,name,type')
+            ->with('customer:id,name,type,phone,credit_limit,credit_due_days')
             ->get()
             ->groupBy('customer_id');
 
@@ -59,7 +59,18 @@ class CustomerDebtController extends Controller
                 'sale_count' => $lines->count(),
                 'oldest_days' => $days,
                 'oldest_date_display' => AppCalendar::date($oldest),
-                'is_overdue' => $days >= self::OVERDUE_DAYS,
+                // سررسید سندها اگر مشتری مهلت پرداخت داشته باشد؛
+                // وگرنه همان سی روز همیشگی.
+                'due_on' => $lines->whereNotNull('due_on')->min('due_on')?->toDateString(),
+                'due_display' => ($due = $lines->whereNotNull('due_on')->min('due_on'))
+                    ? AppCalendar::date($due) : null,
+                'credit_limit' => $customer->credit_limit !== null
+                    ? Money::convert((float) $customer->credit_limit) : null,
+                'over_credit_limit' => $customer->credit_limit !== null
+                    && $amount > (float) $customer->credit_limit,
+                'is_overdue' => $lines->contains(fn ($line) => $line->due_on
+                    ? $line->due_on->isPast()
+                    : $line->created_at->lt(today()->subDays(self::OVERDUE_DAYS))),
             ];
         })
             // Longest waiting first: that is the order they need chasing in.

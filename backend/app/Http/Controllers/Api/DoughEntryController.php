@@ -42,6 +42,7 @@ class DoughEntryController extends Controller
             // Set only after the person has been shown the batch they
             // already recorded and said it is a second one.
             'force' => ['nullable', 'boolean'],
+            'rest_minutes' => ['nullable', 'integer', 'min:0', 'max:1440'],
         ]);
 
         // One batch a day, at the owner's word on 1405/06/03. The shop has
@@ -104,6 +105,9 @@ class DoughEntryController extends Controller
             $request->user()->id,
             $data['note'] ?? null,
         );
+        if (isset($data['rest_minutes'])) {
+            $entry->forceFill(['rest_minutes' => (int) $data['rest_minutes']])->saveQuietly();
+        }
 
         return $this->success([
             'entry' => $entry,

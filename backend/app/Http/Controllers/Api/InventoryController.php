@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\InventoryItem;
 use App\Models\InventoryMovement;
 use App\Support\AppCalendar;
+use App\Support\CurrentBakery;
 use App\Support\Jalali;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class InventoryController extends Controller
@@ -102,6 +104,9 @@ class InventoryController extends Controller
             'bags' => ['nullable', 'numeric', 'min:0.001'],
             'reason' => ['nullable', Rule::in(array_keys(InventoryMovement::REASONS))],
             'note' => ['nullable', 'string', 'max:500'],
+            'factory_name' => ['nullable', 'string', 'max:255'],
+            'received_on' => ['nullable', 'string', 'max:20'],
+            'receipt_photo' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'],
         ]);
 
         $item = InventoryItem::ofKey($data['item']);
@@ -132,6 +137,25 @@ class InventoryController extends Controller
             null,
             $data['note'] ?? null,
         );
+
+        if (! empty($data['factory_name']) || ! empty($data['received_on']) || $request->hasFile('receipt_photo')) {
+            $photoPath = null;
+            if ($request->hasFile('receipt_photo')) {
+                $file = $request->file('receipt_photo');
+                $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+                $photoPath = $file->storeAs(
+                    'delivery-receipts/'.CurrentBakery::id(),
+                    'inventory-'.Str::uuid().'.'.$ext,
+                    'local',
+                );
+            }
+            $movement->forceFill([
+                'factory_name' => $data['factory_name'] ?? null,
+                'received_on' => isset($data['received_on'])
+                    ? Jalali::parseFlexible($data['received_on'])?->toDateString() : null,
+                'receipt_photo_path' => $photoPath,
+            ])->saveQuietly();
+        }
 
         return $this->success([
             'movement_id' => $movement->id,

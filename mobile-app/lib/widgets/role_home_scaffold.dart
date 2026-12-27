@@ -7,6 +7,9 @@ import '../providers/auth_provider.dart';
 import '../screens/shared/settings_screen.dart';
 import '../services/api_client.dart';
 import '../services/bakery_api.dart';
+import '../services/connection_status.dart';
+import '../theme/app_theme.dart';
+import '../utils/formatters.dart';
 import 'common.dart';
 import 'saved_copy_banner.dart';
 import 'sync_status_card.dart';
@@ -90,6 +93,7 @@ class RoleHomeScaffold extends StatefulWidget {
     this.bakery,
     this.actions = const [],
     this.floatingActionButton,
+    this.initialTab = 0,
   });
 
   final BakeryApi api;
@@ -110,12 +114,15 @@ class RoleHomeScaffold extends StatefulWidget {
   /// it off the screen.
   final Widget? floatingActionButton;
 
+  /// صفحهٔ آغازین؛ میانبر صفحهٔ اصلی گوشی فروشنده را روی «فروش» باز می‌کند.
+  final int initialTab;
+
   @override
   State<RoleHomeScaffold> createState() => _RoleHomeScaffoldState();
 }
 
 class _RoleHomeScaffoldState extends State<RoleHomeScaffold> {
-  int _tab = 0;
+  late int _tab = widget.initialTab;
 
   /// مغازه‌هایی که این شخص می‌تواند ببیند.
   ///
@@ -183,9 +190,8 @@ class _RoleHomeScaffoldState extends State<RoleHomeScaffold> {
             for (final shop in _shops)
               ListTile(
                 title: Text(shop.name),
-                trailing: shop.isCurrent
-                    ? const Icon(Icons.check_rounded)
-                    : null,
+                trailing:
+                    shop.isCurrent ? const Icon(Icons.check_rounded) : null,
                 onTap: () {
                   Navigator.pop(sheetContext);
 
@@ -302,10 +308,41 @@ class _RoleHomeScaffoldState extends State<RoleHomeScaffold> {
                               ?.copyWith(fontWeight: FontWeight.w800),
                         ),
                 ),
-                Text(
-                  user?.name ?? '',
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                // نشان سبز/قرمز اتصال و همگام‌سازی، همیشه دیده می‌شود؛
+                // کارت جزئیات فقط وقتی چیزی در صف یا ردشده هست می‌آید.
+                Builder(builder: (context) {
+                  final online = context.watch<ConnectionStatus>().online;
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        key: const ValueKey('sync-dot'),
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color:
+                              online ? AppColors.moneyIn : AppColors.moneyOut,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        online ? 'آنلاین' : 'آفلاین',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant),
+                      ),
+                    ],
+                  );
+                }),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    '${user?.name ?? ''} • ${persianDigits(JalaliFormat.longDate(DateTime.now()))}',
+                    textAlign: TextAlign.end,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  ),
                 ),
               ],
             ),

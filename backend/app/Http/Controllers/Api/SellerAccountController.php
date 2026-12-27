@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\BankAccount;
+use App\Models\PosDeviceReport;
 use App\Models\SellerAccountCredit;
 use App\Models\SellerSettlementRecord;
 use App\Models\SettlementRequest;
@@ -11,6 +12,7 @@ use App\Models\User;
 use App\Support\AppCalendar;
 use App\Support\Exclusively;
 use App\Support\Money;
+use App\Support\NaninoReconciliation;
 use App\Support\SameBakery;
 use App\Support\SellerDailyReport;
 use App\Support\SellerLedger;
@@ -276,7 +278,33 @@ class SellerAccountController extends Controller
         // whether the caller typed a real account id.
         $data = $request->validate([
             'bank_account_id' => ['nullable', 'exists:bank_accounts,id'],
+            'approve_discrepancy' => ['nullable', 'boolean'],
         ]);
+
+        // شیفت مغایرت‌دار نانینو فقط با تأیید صریح مدیر بسته می‌شود؛
+        // تأیید معمول تسویه به‌تنهایی آن مغایرت را نمی‌پوشاند.
+        if ($settlement->pos_device_report_id) {
+            $report = PosDeviceReport::query()
+                ->find($settlement->pos_device_report_id);
+            if ($report !== null) {
+                $reconciliation = NaninoReconciliation::store($report);
+                if ($reconciliation['requires_manager_approval']
+                    && ! ($data['approve_discrepancy'] ?? false)) {
+                    return $this->error(
+                        'این شیفت مغایرت نانینو دارد ('.Money::format($reconciliation['difference_amount'])
+                        .')؛ بستنش تأیید صریح مدیر می‌خواهد.',
+                        422,
+                    );
+                }
+                if ($data['approve_discrepancy'] ?? false) {
+                    $report->forceFill([
+                        'approved_by' => $request->user()->id,
+                        'approved_at' => now(),
+                        'reconciliation_status' => 'approved',
+                    ])->saveQuietly();
+                }
+            }
+        }
 
         // The most expensive race in this file. Confirming posts the cash
         // to a bank account; two admins tapping confirm a moment apart

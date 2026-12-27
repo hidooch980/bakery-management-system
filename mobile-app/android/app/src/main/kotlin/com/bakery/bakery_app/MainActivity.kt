@@ -16,6 +16,15 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // میانبر صفحهٔ اصلی (فروش/چانه): کدام میانبر برنامه را باز کرده.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bakery/shortcut")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "getShortcut") {
+                    result.success(intent?.getStringExtra("shortcut"))
+                } else {
+                    result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bakery/install_permission")
             .setMethodCallHandler { call, result ->
                 if (call.method == "canInstallPackages") {

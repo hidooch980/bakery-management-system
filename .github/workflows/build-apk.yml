@@ -21,6 +21,11 @@ on:
         description: 'تگ انتشار (خالی بگذارید تا فقط بیلد شود بدون انتشار)'
         required: false
         default: ''
+      skip_server_upload:
+        description: 'فقط انتشار در GitHub Release بدون آپلود روی سرور زنده'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -373,7 +378,7 @@ jobs:
       # each by rsync's write-then-rename, so a phone never reads a manifest
       # pointing at a file that is still arriving.
       - name: Put the release on the bakery's own server
-        if: steps.config.outputs.release_tag != ''
+        if: steps.config.outputs.release_tag != '' && github.event.inputs.skip_server_upload != 'true'
         working-directory: mobile-app
         env:
           UPLOAD_KEY: ${{ secrets.APK_UPLOAD_SSH_KEY }}
