@@ -14,6 +14,7 @@ import '../../widgets/admin_detail_group.dart';
 import '../shared/deliveries_screen.dart';
 import '../shared/purchase_sheet.dart';
 import 'admin_home_screen.dart';
+import 'diesel_section.dart';
 import 'reports/report_links.dart';
 import 'monthly_quota_button.dart';
 import 'inventory_entries_sheet.dart';
@@ -165,6 +166,11 @@ class _AdminWarehouseTabState extends State<AdminWarehouseTab> {
                   icon: Icons.local_shipping_outlined,
                   builder: (_) => DeliveriesHistoryView(
                       api: widget.api, canComplete: true)),
+              AdminDetailGroup(
+                  title: 'سوخت و گازوئیل',
+                  subtitle: 'سهمیه، باک و گردش ماهانهٔ سوخت',
+                  icon: Icons.local_gas_station_outlined,
+                  builder: (_) => DieselSection(api: widget.api)),
               const SizedBox(height: 12),
               AdminSection(
                 title: 'موجودی انبار',

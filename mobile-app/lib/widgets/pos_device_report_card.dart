@@ -472,6 +472,10 @@ class _PosDeviceReportSheetState extends State<PosDeviceReportSheet> {
               const SizedBox(width: 8),
               OutlinedButton.icon(
                 key: const Key('pos-device-gallery'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
                 onPressed: _saving || _picking
                     ? null
                     : () => _pick(ImageSource.gallery),

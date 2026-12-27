@@ -94,6 +94,23 @@ class StaffReport extends Report
             ->kpi('حقوقِ همین دوره (خالص فیش)', Fa::money($sum['net']), null, null, true, 'بر پایهٔ ماهِ فیش')
             ->kpi('پرداخت‌شده در دوره', Fa::money($paidInPeriod), null, null, true, 'بر پایهٔ روز پرداخت');
 
+        $staffCount = count($rows);
+        if ($work['working'] > 0 && $staffCount > 0) {
+            $expectedDays = $staffCount * $work['working'];
+            $coverage = round(($sum['att'] / $expectedDays) * 100, 1);
+            if ($sum['late'] > 0) {
+                $doc->note(
+                    'تحلیل هوشمند کارکنان: '.Fa::number($sum['late']).' روز تأخیر (مجموع '.Fa::number($sum['lateMin']).' دقیقه) ثبت شده و پوشش حضور '.Fa::percent($coverage).' است.',
+                    'warn'
+                );
+            } elseif ($sum['att'] > 0 && $coverage < 80) {
+                $doc->note(
+                    'تحلیل هوشمند کارکنان: پوشش حضور ثبت‌شده در این دوره '.Fa::percent($coverage).' ('.Fa::number($sum['att']).' از '.Fa::number($expectedDays).' نفر‌روز) است.',
+                    'warn'
+                );
+            }
+        }
+
         $bakery = Bakery::query()->first();
         $doc->note('تأخیر فقط از «شروع چانه» و «شروع پخت» حساب می‌شود (ساعت مجاز: چانه '
             .Fa::digits(substr((string) ($bakery?->chane_start_deadline ?? WorkStart::DEFAULT_DEADLINES[WorkStart::CHANE] ?? '—'), 0, 5)).'، پخت '

@@ -1,11 +1,14 @@
 import 'dart:io';
 
+import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../services/api_client.dart';
 import '../../../services/bakery_api.dart';
+import '../../../utils/formatters.dart';
 import '../../../utils/json.dart';
 import '../../../widgets/common.dart';
 import '../../../widgets/jalali_date_range.dart';
@@ -24,7 +27,72 @@ const reportKinds = {
 String _ymd(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-/// یک گزارش با دورهٔ مشترک، قبلی/بعدی، مقایسه و خروجی اکسل و PDF.
+/// ساخت خلاصهٔ متنی تمیز و آمادهٔ ارسال در بله/واتساپ از سند گزارش.
+String buildReportDocSummaryText(
+  Map<String, dynamic> doc, {
+  required String title,
+}) {
+  final period = keyedGroup(doc['period']);
+  final periodLabel = '${period['label'] ?? ''}'.trim();
+  final kpis = rowList(doc['kpis']);
+  final notes = rowList(doc['notes']);
+  final sections = rowList(doc['sections']);
+
+  final lines = <String>[
+    periodLabel.isEmpty ? 'گزارش $title' : 'گزارش $title — $periodLabel',
+  ];
+
+  if (kpis.isNotEmpty) {
+    lines.add('');
+    lines.add('شاخص‌های کلیدی:');
+    for (final k in kpis) {
+      final change = k['change'] is Map ? keyedGroup(k['change']) : null;
+      final changeText =
+          change != null && '${change['text'] ?? ''}'.trim().isNotEmpty
+              ? ' (${change['text']})'
+              : '';
+      lines.add('• ${k['label']}: ${k['value']}$changeText');
+    }
+  }
+
+  if (notes.isNotEmpty) {
+    lines.add('');
+    lines.add('نکات و تحلیل:');
+    for (final n in notes.take(4)) {
+      final t = '${n['text'] ?? ''}'.trim();
+      if (t.isNotEmpty) lines.add('• $t');
+    }
+  }
+
+  for (final s in sections) {
+    final rows = plainList(s['rows']).map(plainList).toList();
+    final foot = s['foot'] == null ? null : plainList(s['foot']);
+    if (rows.isEmpty && foot == null) continue;
+    lines.add('');
+    lines.add('${s['title']}:');
+    String cellText(Object? c) =>
+        c is Map ? '${c['text'] ?? ''}'.trim() : '${c ?? ''}'.trim();
+    for (final r in rows.take(6)) {
+      final parts = r.map(cellText).where((e) => e.isNotEmpty).toList();
+      if (parts.length >= 2) {
+        lines.add('• ${parts.first}: ${parts.skip(1).join(' | ')}');
+      } else if (parts.isNotEmpty) {
+        lines.add('• ${parts.first}');
+      }
+    }
+    if (foot != null) {
+      final fp = foot.map(cellText).where((e) => e.isNotEmpty).toList();
+      if (fp.length >= 2) {
+        lines.add('جمع — ${fp.first}: ${fp.skip(1).join(' | ')}');
+      }
+    }
+    break;
+  }
+
+  return persianDigits(lines.join('\n'));
+}
+
+/// یک گزارش با دورهٔ مشترک، قبلی/بعدی، مقایسه و خروجی اکسل، PDF و خلاصهٔ متنی.
 class ReportDocScreen extends StatefulWidget {
   const ReportDocScreen({
     super.key,
@@ -48,6 +116,7 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
   bool _compare = true;
   Map<String, dynamic> _options = {};
   late Future<Map<String, dynamic>> _doc;
+  Map<String, dynamic>? _loadedDoc;
   bool _downloading = false;
 
   @override
@@ -63,8 +132,11 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
           if (e.value != null) e.key: e.value,
       };
 
-  Future<Map<String, dynamic>> _load() =>
-      widget.api.reportDoc(widget.reportKey, _fullQuery);
+  Future<Map<String, dynamic>> _load() async {
+    final result = await widget.api.reportDoc(widget.reportKey, _fullQuery);
+    _loadedDoc = result;
+    return result;
+  }
 
   void _go(Map<String, dynamic> query) {
     setState(() {
@@ -89,6 +161,48 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
         title: 'تا تاریخ', initial: now, first: from);
     if (to == null) return;
     _go({'kind': 'custom', 'from': _ymd(from), 'to': _ymd(to)});
+  }
+
+  Future<void> _onExportAction(String action) async {
+    if (action == 'copy_text' || action == 'share_text') {
+      final doc = _loadedDoc;
+      if (doc == null) {
+        showMessage(context, 'گزارش هنوز بارگذاری نشده است.', isError: true);
+        return;
+      }
+      final summary = buildReportDocSummaryText(doc, title: widget.title);
+      if (action == 'copy_text') {
+        await Clipboard.setData(ClipboardData(text: summary));
+        if (!mounted) return;
+        showMessage(context, 'خلاصهٔ متنی گزارش کپی شد؛ در بله یا واتساپ بچسبانید.');
+        return;
+      }
+      await _shareText(summary, 'گزارش ${widget.title}');
+      return;
+    }
+    await _export(action);
+  }
+
+  Future<void> _shareText(String text, String subject) async {
+    if (Platform.isAndroid) {
+      try {
+        final intent = AndroidIntent(
+          action: 'android.intent.action.SEND',
+          type: 'text/plain',
+          arguments: <String, dynamic>{
+            'android.intent.extra.SUBJECT': subject,
+            'android.intent.extra.TEXT': text,
+          },
+        );
+        await intent.launch();
+        return;
+      } catch (_) {
+        // اگر اشتراک‌گذاری اندروید در دسترس نبود، متن کپی می‌شود.
+      }
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    showMessage(context, 'خلاصهٔ متنی گزارش کپی شد؛ در بله یا واتساپ بچسبانید.');
   }
 
   Future<void> _export(String format) async {
@@ -127,10 +241,20 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
             )
           else
             PopupMenuButton<String>(
-              tooltip: 'خروجی',
+              key: const Key('report-export-menu'),
+              tooltip: 'خروجی و اشتراک',
               icon: const Icon(Icons.download_rounded),
-              onSelected: _export,
+              onSelected: _onExportAction,
               itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'copy_text',
+                  child: Text('کپی خلاصهٔ متنی'),
+                ),
+                PopupMenuItem(
+                  value: 'share_text',
+                  child: Text('اشتراک‌گذاری متنی'),
+                ),
+                PopupMenuDivider(),
                 PopupMenuItem(value: 'xlsx', child: Text('اکسل')),
                 PopupMenuItem(value: 'pdf', child: Text('PDF / چاپ')),
               ],

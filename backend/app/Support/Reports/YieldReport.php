@@ -58,10 +58,14 @@ class YieldReport extends Report
         $buckets = Figures::buckets($f, $t, $granularity);
         $rows = [];
         $perBag = [];
+        $lowBuckets = [];
         foreach ($buckets as $b) {
             $p = Figures::production($b['from'], $b['to']);
             $s = Figures::salesByType($b['from'], $b['to']);
             $perBag[] = $p['per_bag'] ?? 0;
+            if ($p['bags'] > 0 && $p['ratio'] !== null && $p['ratio'] < 90) {
+                $lowBuckets[] = $b['label_fa'].' ('.Fa::number($p['per_bag'], 1).')';
+            }
             $rows[] = [
                 Cell::text($b['label_fa']), Cell::bags($p['bags']), Cell::number($p['chane']),
                 Cell::number($p['per_bag'] ?? 0, 1, ($p['ratio'] ?? 100) < 90 ? Cell::WARN : null),
@@ -69,6 +73,22 @@ class YieldReport extends Report
                 Cell::number($s['home']['loaves']), Cell::number($s['charity']['loaves']), Cell::number($s['waste']['loaves']),
             ];
         }
+
+        if ($prod['per_bag'] !== null && $prod['ratio'] !== null && $prod['ratio'] < 90) {
+            $doc->note(
+                'افت بازده نسبت به فرمول: میانگین چانه در هر کیسه '.Fa::number($prod['per_bag'], 1)
+                .' در برابر فرمول '.Fa::number($prod['expected']).' ('.Fa::percent($prod['ratio']).') است و '
+                .Fa::number($prod['missing_chane'] ?? 0).' چانه کمتر از انتظار ثبت شده.',
+                'warn'
+            );
+        } elseif ($lowBuckets !== []) {
+            $sample = implode('، ', array_slice($lowBuckets, 0, 3));
+            $doc->note(
+                'افت بازده در '.Fa::number(count($lowBuckets)).' بازه زیر ۹۰٪ فرمول ('.Fa::number($prod['expected']).' چانه/کیسه): '.$sample.'.',
+                'warn'
+            );
+        }
+
         $doc->section('روند بازده', ['بازه', 'کیسه', 'چانه', 'چانه/کیسه', 'نسبت به فرمول', 'کسری', 'منزل', 'خیرات', 'ضایعات'], $rows, null, null,
             count($buckets) > 1 ? ['type' => 'line', 'labels' => array_column($buckets, 'label_fa'),
                 'series' => [['name' => 'چانه در هر کیسه', 'values' => $perBag]], 'reference' => $prod['expected'],

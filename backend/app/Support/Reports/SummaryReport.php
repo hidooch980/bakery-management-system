@@ -4,7 +4,10 @@ namespace App\Support\Reports;
 
 use App\Models\Expense;
 use App\Models\InventoryItem;
+use App\Models\Loan;
 use App\Models\SalaryPayment;
+use App\Models\Sale;
+use App\Models\Supplier;
 use App\Models\User;
 use App\Support\Ledger;
 use App\Support\ReportSeries;
@@ -53,6 +56,62 @@ class SummaryReport extends Report
                 ($prod['ratio'] !== null && $prod['ratio'] < 90) ? Cell::WARN : null)
             ->kpi('کسری نان', Fa::number($short).' نان', $short, $pshort, false, null, $short > 0 ? Cell::WARN : null);
 
+        $cats = Figures::expensesByCategory($f, $t);
+        $pcats = $prev ? Figures::expensesByCategory($prev->from, $prev->to) : [];
+
+        // تحلیل هوشمند دوره: بیشترین تغییر، هشدار «سایر»، میانگین روزانه و پیش‌بینی پایان دوره.
+        if ($prev && $pm !== null) {
+            $topExpenseLabel = null;
+            $topExpenseDelta = 0.0;
+            foreach (Expense::categoryLabels() as $key => $label) {
+                if ($key === Expense::OWNER_DRAWING) {
+                    continue;
+                }
+                $delta = ($cats[$key]['total'] ?? 0) - ($pcats[$key]['total'] ?? 0);
+                if ($delta > $topExpenseDelta) {
+                    $topExpenseDelta = $delta;
+                    $topExpenseLabel = $label;
+                }
+            }
+            $profitPct = Fa::change($m['profit'], $pm['profit']);
+            $parts = [];
+            if ($profitPct !== null && abs($profitPct) >= 0.1) {
+                $dir = $profitPct > 0 ? 'رشد' : 'کاهش';
+                $parts[] = 'سود نسبت به دورهٔ قبل '.Fa::percent(abs($profitPct)).' '.$dir.' داشته';
+            }
+            if ($topExpenseLabel !== null && $topExpenseDelta > 0) {
+                $parts[] = 'بیشترین رشد هزینه در دستهٔ «'.$topExpenseLabel.'» (+'.Fa::money($topExpenseDelta).') بوده است';
+            }
+            if ($parts !== []) {
+                $doc->note('تحلیل هوشمند: '.implode('؛ ', $parts).'.', ($profitPct !== null && $profitPct < -10) ? 'warn' : 'info');
+            }
+        }
+
+        $otherTotal = (float) ($cats['other']['total'] ?? 0);
+        if ($m['recorded'] > 0 && $otherTotal > 0) {
+            $otherShare = round(($otherTotal / $m['recorded']) * 100, 1);
+            if ($otherShare >= 25) {
+                $doc->note('هشدار دسته‌بندی: '.Fa::percent($otherShare).' از هزینه‌های ثبت‌شده ('.Fa::money($otherTotal).') در دستهٔ «سایر» ثبت شده؛ تفکیک آن تحلیل هزینه را دقیق‌تر می‌کند.', 'warn');
+            }
+        }
+
+        if (in_array($period->kind, [ReportPeriod::MONTH, ReportPeriod::QUOTA], true) && now()->between($f, $t)) {
+            $elapsed = max(1, (int) $f->copy()->startOfDay()->diffInDays(today()) + 1);
+            $totalDays = max($elapsed, $period->days());
+            if ($totalDays > $elapsed && ($m['income'] > 0 || $m['expenses'] > 0)) {
+                $dailyIncome = $m['income'] / $elapsed;
+                $dailyProfit = $m['profit'] / $elapsed;
+                $projIncome = $dailyIncome * $totalDays;
+                $projProfit = $dailyProfit * $totalDays;
+                $doc->note(
+                    'میانگین روزانه (روز '.Fa::number($elapsed).' از '.Fa::number($totalDays).'): درآمد '.Fa::money($dailyIncome)
+                    .' و سود '.Fa::money($dailyProfit).' — پیش‌بینی پایان دوره با روند فعلی: درآمد '.Fa::money($projIncome)
+                    .' و سود '.Fa::money($projProfit).'.',
+                    $projProfit < 0 ? 'warn' : 'info'
+                );
+            }
+        }
+
         // دو مبنای حقوق: پرداخت‌شده در این دوره، و مربوط به ماهِ کارِ همین دوره.
         $accrued = Figures::wagesAccrued($f, $t);
         $profitAccrued = round($m['income'] - $m['recorded'] - $m['purchases'] - $accrued, 2);
@@ -65,8 +124,6 @@ class SummaryReport extends Report
         }
 
         // درآمد و هزینه، ردیف‌به‌ردیف با دورهٔ قبل.
-        $cats = Figures::expensesByCategory($f, $t);
-        $pcats = $prev ? Figures::expensesByCategory($prev->from, $prev->to) : [];
         $line = fn (string $label, float $now, ?float $before, bool $upGood = true, ?string $tone = null) => [
             Cell::text($label, $tone), Cell::money($now), $prev ? Cell::money($before ?? 0) : Cell::text('—'),
             $prev ? Cell::change($now, (float) $before, $upGood) : Cell::text('—'),
@@ -92,6 +149,18 @@ class SummaryReport extends Report
         $rows[] = $line('جمع هزینه', $m['expenses'], $pm['expenses'] ?? null, false, Cell::NEG);
         $doc->section('درآمد و هزینه', ['', 'این دوره', 'دورهٔ قبل', 'تغییر'], $rows,
             $line('سود', $m['profit'], $pm['profit'] ?? null));
+
+        // جمع‌بندی مطالبات، بدهی‌ها و وام‌ها (وضعیت امروز — یک منبع واحد با تراز مالی).
+        $customerDebt = round((float) Sale::query()->outstanding()->sum('amount'), 2);
+        $supplierDebt = round((float) Supplier::query()->get()->sum(fn (Supplier $s) => max(0, $s->balance)), 2);
+        $loansRemaining = round((float) Loan::query()->outstanding()->get()->sum(fn (Loan $l) => $l->remaining), 2);
+        $netPosition = round($customerDebt - $supplierDebt - $loansRemaining, 2);
+        $doc->section('طلب، بدهی و وام‌ها (وضعیت امروز)', ['عنوان', 'مبلغ'], [
+            [Cell::text('طلب از مشتریان'), Cell::money($customerDebt, $customerDebt > 0 ? Cell::POS : null)],
+            [Cell::text('بدهی به تأمین‌کنندگان'), Cell::money($supplierDebt, $supplierDebt > 0 ? Cell::NEG : null)],
+            [Cell::text('ماندهٔ وام‌ها'), Cell::money($loansRemaining, $loansRemaining > 0 ? Cell::NEG : null)],
+        ], [Cell::text('خالص طلب و تعهدات'), Cell::signedMoney($netPosition)],
+            'ماندهٔ جاری امروز (نسیهٔ وصول‌نشده، بدهی تأمین‌کنندگان و ماندهٔ وام‌های فعال).');
 
         // سود با دو مبنای حقوق، و بدون حقوق مالک — تصمیمِ مبنا با مالک است.
         $ownerIds = User::role('admin')->pluck('id');

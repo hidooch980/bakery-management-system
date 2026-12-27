@@ -152,6 +152,12 @@ class CashFlowReport extends Report
             ->kpi('اگر بیمه ماهانه باشد', Fa::money($closing['insurance']), null, null, true,
                 $lastInsurance ? 'آخرین بیمه: '.Fa::money($lastInsurance->amount) : 'بیمه‌ای ثبت نشده', $closing['insurance'] < 0 ? Cell::NEG : null);
 
+        if ($closing['base'] < 0) {
+            $doc->note('هشدار نقدینگی: با روند فعلی، موجودی نقد در پایان '.Fa::number($weeks).' هفته به '.Fa::money($closing['base']).' می‌رسد؛ مدیریت هزینه‌ها یا پیگیری وصول مطالبات پیشنهاد می‌شود.', 'bad');
+        } elseif ($closing['base'] < $opening) {
+            $doc->note('تحلیل هوشمند: جریان نقدی خالص در '.Fa::number($weeks).' هفتهٔ آینده منفی است (کاهش '.Fa::money($opening - $closing['base']).' نسبت به امروز).', 'warn');
+        }
+
         $doc->note('این پیش‌بینی است نه قطعی. فروش = میانگین ۲۸ روز گذشته؛ هزینهٔ جاری = میانگین ۹۰ روز بدون «سایر»، برداشت مالک، بیمه و خرید آرد؛ حقوق کارکنان = حقوق ماهانهٔ ثبت‌شدهٔ کارکنان فعال در روز '
             .Fa::number($payDay).' هر ماه شمسی (روز معمول پرداخت‌های قبلی). حقوق مالک و بیمه در پیش‌بینی پایه نیستند و دو حالتشان جدا آمده است.');
 
