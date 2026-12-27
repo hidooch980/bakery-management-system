@@ -20,7 +20,8 @@ final class NaninoReconciliation
     public static function reconcile(PosDeviceReport $report): array
     {
         $date = $report->report_date->toDateString();
-        $sellerId = $report->seller_id ?? $report->submitted_by;
+        // اگر فروشنده انتخاب نشده باشد، با کل فروش کارتی نانوایی در همان روز مقایسه می‌شود.
+        $sellerId = $report->seller_id;
 
         $daySales = Sale::query()
             ->whereDate('created_at', $date)

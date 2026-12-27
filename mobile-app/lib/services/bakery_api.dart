@@ -1453,6 +1453,9 @@ class BakeryApi {
     required DateTime date,
     required int breadCount,
     required int charityToman,
+    double? deviceAmountToman,
+    int? transactionCount,
+    int? sellerId,
     String? photoPath,
     String? note,
   }) async {
@@ -1462,12 +1465,38 @@ class BakeryApi {
         'report_date': ymd(date),
         'bread_count': breadCount,
         'charity_amount': charityToman,
+        if (deviceAmountToman != null) 'device_amount': deviceAmountToman,
+        if (transactionCount != null) 'transaction_count': transactionCount,
+        if (sellerId != null) 'seller_id': sellerId,
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
       },
       filePath: photoPath,
     );
 
     return PosDeviceReport.fromJson(body['data'] as Map<String, dynamic>);
+  }
+
+  /// جمع فروش کارتخوان ثبت‌شده در سیستم برای یک روز (کل نانوایی یا یک فروشنده).
+  Future<({double amount, int breadCount, int transactions})>
+      posDeviceCardSummary({
+    required DateTime date,
+    int? sellerId,
+  }) async {
+    final d = ymd(date);
+    final body = await _client.getCached('/pos-device-reports', query: {
+      'from': d,
+      'to': d,
+      if (sellerId != null) 'seller_id': '$sellerId',
+    });
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final summary =
+        (data['recorded_card_summary'] as Map?)?.cast<String, dynamic>() ??
+            const {};
+    return (
+      amount: (summary['amount'] as num?)?.toDouble() ?? 0,
+      breadCount: (summary['bread_count'] as num?)?.toInt() ?? 0,
+      transactions: (summary['transactions'] as num?)?.toInt() ?? 0,
+    );
   }
 
   /// مقایسهٔ روزانهٔ دستگاه با نان کارتخوانِ ثبت ما (فقط مدیر).
@@ -1981,9 +2010,32 @@ class BakeryApi {
   }) =>
       _client.postSyncItem(type, payload, label: label);
 
+  /// تعداد واقعی نان آمادهٔ امروز (چانهٔ امروز منهای فروش امروز).
+  Future<int?> readyStock() async {
+    final body = await _client.getCached('/sales/ready-stock');
+    final raw = body['data'];
+    if (raw is! Map) return null;
+    final data = raw.cast<String, dynamic>();
+    return (data['ready_bread'] as num?)?.toInt();
+  }
+
   /// فروش سریع پیشخوان: تعداد، نقد/کارتخوان/نسیه، دو لمس. مبلغ را
   /// سرور از قیمت نان حساب می‌کند؛ آفلاین در صف ماندگار می‌نشیند.
   Future<bool> quickSale({
+    required int breadCount,
+    required String paymentType,
+    int? customerId,
+  }) async {
+    final result = await quickSaleWithId(
+      breadCount: breadCount,
+      paymentType: paymentType,
+      customerId: customerId,
+    );
+    return result.queued;
+  }
+
+  /// فروش سریع با برگرداندن شناسهٔ ثبت‌شده (در حالت آنلاین) برای برگشت امن.
+  Future<({bool queued, int? saleId})> quickSaleWithId({
     required int breadCount,
     required String paymentType,
     int? customerId,
@@ -1997,17 +2049,22 @@ class BakeryApi {
       },
       label: 'فروش سریع — $breadCount نان',
     );
-    return body['queued'] == true;
+    final queued = body['queued'] == true;
+    final data = (body['data'] as Map?)?.cast<String, dynamic>();
+    final sale = (data?['sale'] as Map?)?.cast<String, dynamic>();
+    return (queued: queued, saleId: (sale?['id'] as num?)?.toInt());
   }
 
-  /// برگشت آخرین فروش، با دلیل؛ آفلاین هم در صف می‌ماند.
-  Future<bool> undoLastSale({required String reason}) async {
-    final body = await _client.postOrQueue(
+  /// برگشت آخرین فروش امروز با دلیل؛ فقط آنلاین اجرا می‌شود تا هرگز
+  /// با تأخیر آفلاین، فروش اشتباهی را باطل نکند.
+  Future<void> undoLastSale({required String reason, int? saleId}) async {
+    await _client.post(
       '/sales/undo-last',
-      {'reason': reason},
-      label: 'برگشت آخرین فروش',
+      {
+        'reason': reason,
+        if (saleId != null) 'sale_id': saleId,
+      },
     );
-    return body['queued'] == true;
   }
 
   /// ثبت بار تنور (تعداد نان و ساعت خروج)؛ آفلاین در صف می‌ماند.
@@ -2082,7 +2139,10 @@ class BakeryApi {
       _client.patch('/leave-requests/$id', {'status': 'approved'});
 
   Future<void> rejectLeaveRequest(int id, {required String note}) =>
-      _client.patch('/leave-requests/$id', {'status': 'rejected'});
+      _client.patch('/leave-requests/$id', {
+        'status': 'rejected',
+        if (note.trim().isNotEmpty) 'note': note.trim(),
+      });
 
   // ------------------------------------------------- diesel quota
 

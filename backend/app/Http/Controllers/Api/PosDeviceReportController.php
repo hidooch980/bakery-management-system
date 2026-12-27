@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\PosDeviceReport;
+use App\Models\Sale;
 use App\Support\CurrentBakery;
 use App\Support\Money;
 use App\Support\NaninoReconciliation;
@@ -15,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -87,7 +89,7 @@ class PosDeviceReportController extends Controller
             // مبلغ و تعداد تراکنش خود دستگاه، از عکس یا اصلاح دستی.
             'device_amount' => ['nullable', 'numeric', 'min:0'],
             'transaction_count' => ['nullable', 'integer', 'min:0', 'max:100000'],
-            'seller_id' => ['nullable', 'integer', 'exists:users,id'],
+            'seller_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where('bakery_id', CurrentBakery::id())],
             'photo' => [$existing ? 'nullable' : 'required', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'],
             'note' => ['nullable', 'string', 'max:500'],
         ], [
@@ -110,7 +112,7 @@ class PosDeviceReportController extends Controller
         $report->fill([
             'device_amount' => isset($data['device_amount']) ? (float) $data['device_amount'] : $report->device_amount,
             'transaction_count' => $data['transaction_count'] ?? $report->transaction_count,
-            'seller_id' => $data['seller_id'] ?? $report->seller_id ?? $request->user()->id,
+            'seller_id' => $request->has('seller_id') ? ($data['seller_id'] ?? null) : $report->seller_id,
             'bread_count' => (int) $data['bread_count'],
             'charity_amount' => (int) ($data['charity_amount'] ?? 0),
             'note' => $data['note'] ?? null,
@@ -179,6 +181,7 @@ class PosDeviceReportController extends Controller
         $request->validate([
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
+            'seller_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where('bakery_id', CurrentBakery::id())],
         ]);
 
         $to = $request->filled('to') ? Carbon::parse($request->input('to'))->startOfDay() : PosDeviceReports::targetDate();
@@ -255,11 +258,24 @@ class PosDeviceReportController extends Controller
             ->whereBetween('report_date', [$windowFrom, $to->toDateString()])
             ->sum('charity_amount');
 
+        $sellerId = $request->filled('seller_id') ? (int) $request->input('seller_id') : null;
+        $cardSales = Sale::query()
+            ->where('payment_type', 'card')
+            ->whereBetween('created_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
+            ->when($sellerId !== null, fn ($q) => $q->where('user_id', $sellerId))
+            ->get(['amount', 'bread_count']);
+
         return $this->success([
             'from' => $from->toDateString(),
             'to' => $to->toDateString(),
             'bread_price' => PosDeviceReports::breadPrice(),
             'currency' => Money::currency(),
+            'recorded_card_summary' => [
+                'seller_id' => $sellerId,
+                'amount' => round((float) $cardSales->sum('amount'), 2),
+                'bread_count' => (int) $cardSales->sum('bread_count'),
+                'transactions' => $cardSales->count(),
+            ],
             'days' => $days,
             'summary' => [
                 'total_device_bread' => $sum['bread'],

@@ -27,6 +27,7 @@ use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -47,9 +48,11 @@ class SmallItemsController extends Controller
 
     public function readyStock(): JsonResponse
     {
-        $batches = ChaneEntry::query()->whereDate('created_at', today())->get();
-        $sold = (int) Sale::query()->whereDate('created_at', today())->sum('bread_count');
+        $batches = ChaneEntry::query()->whereDate('created_at', today())->get(['id', 'chane_count']);
         $shaped = (int) $batches->sum('chane_count');
+        $sold = $batches->isEmpty()
+            ? 0
+            : (int) Sale::query()->whereIn('chane_entry_id', $batches->pluck('id'))->sum('bread_count');
 
         return $this->success([
             'ready_bread' => max(0, $shaped - $sold),
@@ -62,46 +65,82 @@ class SmallItemsController extends Controller
     }
 
     /**
-     * فروش سریع سرِ پیشخوان روی چانهٔ امروز. چانه می‌تواند در چند نوبت
-     * فروخته شود؛ این ثبت روی همان دسته می‌نشیند و کسری دسته را کم
-     * می‌کند، نه اینکه دستهٔ تازه‌ای بسازد.
+     * فروش سریع سرِ پیشخوان روی چانهٔ امروز. با قفل ردیف روی چانه‌های
+     * امروز اجرا می‌شود تا فروش هم‌زمان از یک دسته دوبار کم نکند و
+     * هرگز روی دستهٔ تمام‌شده ننشیند.
      */
     public function quickSale(Request $request): JsonResponse
     {
         $data = $request->validate([
             'bread_count' => ['required', 'integer', 'min:1', 'max:100000'],
             'payment_type' => ['nullable', Rule::in(['cash', 'card', 'credit', 'schools', 'charity'])],
-            'customer_id' => ['nullable', 'exists:customers,id'],
+            'customer_id' => ['nullable', Rule::exists('customers', 'id')->where('bakery_id', CurrentBakery::id())],
             'amount' => ['nullable', 'numeric', 'min:0'],
             'note' => ['nullable', 'string', 'max:500'],
         ], ['bread_count.required' => 'تعداد نان لازم است.']);
 
-        $chane = ChaneEntry::query()->whereDate('created_at', today())->latest('id')->first();
-        if ($chane === null) {
-            return $this->error('امروز چانه‌ای ثبت نشده است؛ اول چانه ثبت کنید.', 422);
-        }
-        $soldBefore = (int) Sale::query()->where('chane_entry_id', $chane->id)->sum('bread_count');
-        if ($soldBefore + (int) $data['bread_count'] > (int) $chane->chane_count) {
-            return $this->error(sprintf(
-                'نان آمادهٔ این دسته %d عدد است و %d عدد خواسته شده.',
-                max(0, (int) $chane->chane_count - $soldBefore),
-                (int) $data['bread_count'],
-            ), 422);
+        $requested = (int) $data['bread_count'];
+
+        $result = DB::transaction(function () use ($data, $requested, $request) {
+            $batches = ChaneEntry::query()
+                ->whereDate('created_at', today())
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($batches->isEmpty()) {
+                return ['error' => 'امروز چانه‌ای ثبت نشده است؛ اول چانه ثبت کنید.'];
+            }
+
+            $soldByBatch = Sale::query()
+                ->whereIn('chane_entry_id', $batches->pluck('id'))
+                ->selectRaw('chane_entry_id, SUM(bread_count) as sold')
+                ->groupBy('chane_entry_id')
+                ->pluck('sold', 'chane_entry_id');
+
+            $totalShaped = (int) $batches->sum('chane_count');
+            $totalSold = (int) $soldByBatch->sum();
+            $totalReady = max(0, $totalShaped - $totalSold);
+
+            // اولین دستهٔ امروز که به اندازهٔ کافی نان باقی‌مانده دارد
+            // انتخاب می‌شود؛ روی دستهٔ تمام‌شده هرگز فروش نمی‌نشیند.
+            $chane = null;
+            foreach ($batches as $batch) {
+                $remaining = max(0, (int) $batch->chane_count - (int) ($soldByBatch[$batch->id] ?? 0));
+                if ($remaining >= $requested) {
+                    $chane = $batch;
+                    break;
+                }
+            }
+
+            if ($chane === null) {
+                return ['error' => sprintf(
+                    'نان آمادهٔ امروز %d عدد است و %d عدد خواسته شده.',
+                    $totalReady,
+                    $requested,
+                )];
+            }
+
+            $sales = SaleRecorder::record($chane, [[
+                'payment_type' => $data['payment_type'] ?? 'cash',
+                'bread_count' => $requested,
+                'amount' => isset($data['amount']) ? Money::toToman((float) $data['amount']) : null,
+                'customer_id' => $data['customer_id'] ?? null,
+                'consumed_by_user_id' => null,
+                'note' => $data['note'] ?? null,
+            ]], $request->user()->id);
+
+            return [
+                'sale' => $sales[0],
+                'ready_bread' => max(0, $totalReady - $requested),
+            ];
+        });
+
+        if (isset($result['error'])) {
+            return $this->error($result['error'], 422);
         }
 
-        $sales = SaleRecorder::record($chane, [[
-            'payment_type' => $data['payment_type'] ?? 'cash',
-            'bread_count' => (int) $data['bread_count'],
-            'amount' => isset($data['amount']) ? Money::toToman((float) $data['amount']) : null,
-            'customer_id' => $data['customer_id'] ?? null,
-            'consumed_by_user_id' => null,
-            'note' => $data['note'] ?? null,
-        ]], $request->user()->id);
-
-        return $this->success([
-            'sale' => $sales[0],
-            'ready_bread' => max(0, (int) $chane->chane_count - $soldBefore - (int) $data['bread_count']),
-        ], 'فروش سریع ثبت شد.', 201);
+        return $this->success($result, 'فروش سریع ثبت شد.', 201);
     }
 
     /** برگشت آخرین فروش با دلیل؛ ردیف می‌ماند و از جمع‌ها بیرون می‌رود. */
@@ -113,7 +152,9 @@ class SmallItemsController extends Controller
         ], ['reason.required' => 'دلیل برگشت فروش لازم است.']);
 
         $isManager = $request->user()->can('manage-finance');
+        // فقط فروش‌های امروز قابل برگشت سریع‌اند تا هرگز فروش روز قبل باطل نشود.
         $sale = Sale::query()
+            ->whereDate('created_at', today())
             ->when(! $isManager, fn ($q) => $q->where('user_id', $request->user()->id))
             ->when(isset($data['sale_id']), fn ($q) => $q->whereKey($data['sale_id']))
             ->latest('id')->first();
@@ -557,6 +598,7 @@ class SmallItemsController extends Controller
     {
         $data = $request->validate([
             'status' => ['required', Rule::in(['approved', 'rejected'])],
+            'note' => ['nullable', 'string', 'max:500'],
         ]);
         if ($leaveRequest->status !== 'pending') {
             return $this->error('این درخواست قبلاً بررسی شده است.', 409);

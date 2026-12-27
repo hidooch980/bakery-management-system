@@ -56,6 +56,7 @@ class SellerHomeScreen extends StatefulWidget {
 typedef _SellerData = ({
   List<ChaneEntry> pending,
   ({List<Sale> sales, int count, double total}) today,
+  int readyBread,
   ChaneBoard? board,
   ({
     List<FlourSale> sales,
@@ -90,6 +91,10 @@ class _SellerHomeScreenState extends State<SellerHomeScreen> {
     // this is also simply faster.
     final pendingCall = widget.api.pendingChane();
     final todayCall = widget.api.todaySales();
+    final readyCall = widget.api.readyStock().then<int?>(
+          (r) => r,
+          onError: (_) => null,
+        );
 
     // The comparison is informational; the rest of the page still works
     // without it. Same for flour, which is a permission the seller may
@@ -107,11 +112,20 @@ class _SellerHomeScreenState extends State<SellerHomeScreen> {
           String totalFormatted,
         })?>((f) => f, onError: (_) => null);
 
+    final (pending, today, ready, board, flour) = await (
+      pendingCall,
+      todayCall,
+      readyCall,
+      boardCall,
+      flourCall,
+    ).wait;
+
     return (
-      pending: await pendingCall,
-      today: await todayCall,
-      board: await boardCall,
-      flour: await flourCall,
+      pending: pending,
+      today: today,
+      readyBread: ready ?? pending.fold<int>(0, (sum, c) => sum + c.chaneCount),
+      board: board,
+      flour: flour,
     );
   }
 
@@ -343,7 +357,7 @@ class _SellerHomeScreenState extends State<SellerHomeScreen> {
       QuickSaleCard(
         api: widget.api,
         bakery: _bakery,
-        readyBread: pending.fold<int>(0, (sum, c) => sum + c.chaneCount),
+        readyBread: data.readyBread,
         shiftBread: today.count,
         onChanged: _reload,
       ),
