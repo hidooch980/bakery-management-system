@@ -34,6 +34,7 @@ use App\Http\Controllers\Api\OfflineSyncController;
 use App\Http\Controllers\Api\OwnerHomeController;
 use App\Http\Controllers\Api\PosDeviceReportController;
 use App\Http\Controllers\Api\PowerBiExportController;
+use App\Http\Controllers\Api\PowerOutageController;
 use App\Http\Controllers\Api\PurchaseController;
 use App\Http\Controllers\Api\QuotaController;
 use App\Http\Controllers\Api\RecordController;
@@ -425,6 +426,11 @@ Route::prefix('v1')->group(function () {
             // فقط مالک؛ مدیرِ داخلی با همین مجوز گزارش هم آن را نمی‌بیند.
             Route::get('/owner-home', [OwnerHomeController::class, 'show'])
                 ->middleware('role:admin');
+
+            // وضعیت و ساعت خاموشی برق مناطق (هیدوچ و سیب) در صفحهٔ اصلی مدیر.
+            Route::get('/power-outages', [PowerOutageController::class, 'index']);
+            Route::put('/power-outages/{areaKey}', [PowerOutageController::class, 'update']);
+            Route::post('/power-outages/refresh', [PowerOutageController::class, 'refresh']);
 
             Route::get('/reports/dashboard', [ReportController::class, 'dashboard']);
             Route::get('/reports/production', [ReportController::class, 'production']);

@@ -41,4 +41,10 @@ return [
         'timeout' => (int) env('POS_OCR_TIMEOUT', 20),
     ],
 
+    'bargheman' => [
+        'token' => env('BARGHEMAN_TOKEN'),
+        'url' => env('BARGHEMAN_URL', 'https://uiapi.saapa.ir/api/ebills/PlannedBlackoutsReport'),
+        'timeout' => (int) env('BARGHEMAN_TIMEOUT', 15),
+    ],
+
 ];
