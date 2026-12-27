@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BankAccount;
 use App\Models\Expense;
 use App\Support\BankFeeRecorder;
+use App\Support\CurrentBakery;
 use App\Support\Jalali;
 use App\Support\Money;
 use App\Traits\ApiResponse;
@@ -14,6 +15,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -53,6 +55,8 @@ class ExpenseController extends Controller
             // first attempt is refused with the twin named, and this is
             // how the second says it was read.
             'force' => ['nullable', 'boolean'],
+            // عکس رسید هزینه (گاز، برق، تعمیر، حمل آرد و مانند آن).
+            'receipt_photo' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'],
             ...BankFeeRecorder::rules(),
         ]);
 
@@ -110,6 +114,7 @@ class ExpenseController extends Controller
                 // did not, and the same expense meant two different things
                 // depending on where it was typed.
                 'bank_account_id' => $this->accountFor($data),
+                'receipt_photo_path' => $this->storeReceiptPhoto($request),
             ]);
 
             if (! ($data['force'] ?? false) && $twin = $expense->twin()) {
@@ -145,6 +150,9 @@ class ExpenseController extends Controller
             'covered_month' => ['sometimes', 'nullable', 'string', 'max:20'],
             'note' => ['sometimes', 'nullable', 'string', 'max:500'],
             'bank_account_id' => ['sometimes', 'nullable', 'exists:bank_accounts,id'],
+            'receipt_photo' => ['sometimes', 'nullable', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'],
+            // دلیل ویرایش سند مالی در رد حسابرسی نوشته می‌شود.
+            'edit_reason' => ['sometimes', 'nullable', 'string', 'max:500'],
         ]);
 
         if (
@@ -169,6 +177,10 @@ class ExpenseController extends Controller
             $data['amount'] = Money::toToman($data['amount']);
         }
 
+        unset($data['receipt_photo'], $data['edit_reason']);
+        if ($request->hasFile('receipt_photo')) {
+            $data['receipt_photo_path'] = $this->storeReceiptPhoto($request);
+        }
         $expense->update($data);
 
         return $this->success($this->payload($expense->fresh()), 'هزینه به‌روزرسانی شد.');
@@ -348,6 +360,22 @@ class ExpenseController extends Controller
         return BankAccount::mainBank()?->id;
     }
 
+    /** عکس رسید روی دیسک خصوصی همان نانوایی می‌نشیند. */
+    private function storeReceiptPhoto(Request $request): ?string
+    {
+        if (! $request->hasFile('receipt_photo')) {
+            return null;
+        }
+        $file = $request->file('receipt_photo');
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+
+        return $file->storeAs(
+            'expense-receipts/'.CurrentBakery::id(),
+            Str::uuid().'.'.$ext,
+            'local',
+        );
+    }
+
     private function payload(Expense $expense): array
     {
         return [
@@ -368,6 +396,7 @@ class ExpenseController extends Controller
             'bank_account_id' => $expense->bank_account_id,
             'is_linked_bank_fee' => $expense->bank_fee_source_type !== null,
             'note' => $expense->note,
+            'receipt_photo_path' => $expense->receipt_photo_path,
             'user' => $expense->relationLoaded('user') ? $expense->user?->only(['id', 'name']) : null,
         ];
     }

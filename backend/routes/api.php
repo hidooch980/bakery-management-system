@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\DeliveryController;
 use App\Http\Controllers\Api\DieselTankController;
 use App\Http\Controllers\Api\DoughEntryController;
 use App\Http\Controllers\Api\ExpenseController;
+use App\Http\Controllers\Api\FinanceController;
 use App\Http\Controllers\Api\FlourAllocationController;
 use App\Http\Controllers\Api\FlourDayController;
 use App\Http\Controllers\Api\FlourSaleController;
@@ -29,6 +30,7 @@ use App\Http\Controllers\Api\HolidayController;
 use App\Http\Controllers\Api\IncomeController;
 use App\Http\Controllers\Api\InventoryController;
 use App\Http\Controllers\Api\LoanController;
+use App\Http\Controllers\Api\OfflineSyncController;
 use App\Http\Controllers\Api\OwnerHomeController;
 use App\Http\Controllers\Api\PosDeviceReportController;
 use App\Http\Controllers\Api\PowerBiExportController;
@@ -45,6 +47,8 @@ use App\Http\Controllers\Api\SellerPageController;
 use App\Http\Controllers\Api\SellerPerformanceController;
 use App\Http\Controllers\Api\SellerWarningRuleController;
 use App\Http\Controllers\Api\SettlementRequestController;
+use App\Http\Controllers\Api\SmallItemsController;
+use App\Http\Controllers\Api\SmartController;
 use App\Http\Controllers\Api\StaffAccountController;
 use App\Http\Controllers\Api\StaffAdjustmentController;
 use App\Http\Controllers\Api\StaffAdvanceController;
@@ -76,6 +80,7 @@ Route::prefix('v1')->group(function () {
     Route::get('/health', fn () => response()->json([
         'success' => true,
         'service' => 'bakery',
+        'version' => config('app.version'),
     ]));
 
     // The newest APK published on this server, for the in-app updater.
@@ -647,6 +652,69 @@ Route::prefix('v1')->group(function () {
             // Flat rows for Power BI and anything else that models its own
             // data — see docs/POWERBI.md.
             Route::get('/reports/export/{dataset}', [PowerBiExportController::class, 'show']);
+        });
+
+        // --- موج صف ۱۴۰۵/۱۰/۰۶: هوشمندسازی، مالی، آفلاین و ریزها ---
+        Route::middleware('permission:view-financial-reports|view-all-reports')->group(function () {
+            Route::get('/smart/overview', [SmartController::class, 'overview']);
+            Route::get('/finance/pnl', [FinanceController::class, 'pnl']);
+            Route::post('/finance/simulate', [FinanceController::class, 'simulate']);
+            Route::get('/finance/budget', [FinanceController::class, 'budget']);
+            Route::get('/finance/search', [FinanceController::class, 'search']);
+            Route::get('/finance/compare', [FinanceController::class, 'compare']);
+            Route::get('/finance/export.csv', [FinanceController::class, 'exportCsv']);
+            Route::get('/sellers/performance', [SellerPerformanceController::class, 'performance']);
+            Route::get('/attendance/today-summary', [SmallItemsController::class, 'attendanceTodaySummary']);
+        });
+        Route::middleware('permission:manage-finance')->group(function () {
+            Route::post('/finance/budget', [FinanceController::class, 'storeBudget']);
+            Route::get('/finance/card-to-card', [FinanceController::class, 'cardToCard']);
+            Route::put('/finance/card-to-card', [FinanceController::class, 'updateCardToCard']);
+            Route::get('/pos-device-reports/{posDeviceReport}/reconciliation', [PosDeviceReportController::class, 'reconciliation']);
+            Route::post('/pos-device-reports/{posDeviceReport}/approve', [PosDeviceReportController::class, 'approve']);
+            Route::get('/leave-requests', [SmallItemsController::class, 'leaveRequests']);
+            Route::patch('/leave-requests/{leaveRequest}', [SmallItemsController::class, 'decideLeaveRequest']);
+            Route::get('/customer-debts/{customer}/receipt', [SmallItemsController::class, 'debtReceipt']);
+        });
+        // همگام‌سازی آفلاین؛ اجازهٔ هر نوع داخل کنترلر بررسی می‌شود.
+        Route::post('/offline/sync', [OfflineSyncController::class, 'sync'])
+            ->middleware('throttle:60,1');
+
+        Route::middleware('permission:record-sale')->group(function () {
+            Route::post('/sales/quick', [SmallItemsController::class, 'quickSale']);
+            Route::post('/sales/undo-last', [SmallItemsController::class, 'undoLastSale']);
+            Route::get('/sales/ready-stock', [SmallItemsController::class, 'readyStock']);
+            Route::get('/customers/search', [SmallItemsController::class, 'customerSearch']);
+            Route::get('/customers/daily-quota', [SmallItemsController::class, 'dailyQuota']);
+            Route::get('/phone-orders', [SmallItemsController::class, 'phoneOrders']);
+            Route::post('/phone-orders', [SmallItemsController::class, 'storePhoneOrder']);
+            Route::post('/phone-orders/{phoneOrder}/ready', [SmallItemsController::class, 'readyPhoneOrder']);
+            Route::patch('/phone-orders/{phoneOrder}', [SmallItemsController::class, 'updatePhoneOrderStatus']);
+        });
+        Route::middleware('permission:record-dough|record-chane|view-chane-board|view-all-reports')->group(function () {
+            Route::get('/dough/rest-timer', [SmallItemsController::class, 'doughRestTimer']);
+            Route::get('/oven-batches', [SmallItemsController::class, 'ovenBatches']);
+            Route::post('/production-notes', [SmallItemsController::class, 'storeProductionNote']);
+            Route::get('/production-notes', [SmallItemsController::class, 'productionNotes']);
+        });
+        Route::middleware('permission:view-chane-board|record-sale|view-all-reports')->group(function () {
+            Route::post('/oven-batches', [SmallItemsController::class, 'storeOvenBatch']);
+            Route::post('/oven-batches/{ovenBatch}/exit', [SmallItemsController::class, 'exitOvenBatch']);
+        });
+        Route::middleware('permission:record-chane')->group(function () {
+            Route::post('/chane-entries/{chane}/actual-weight', [SmallItemsController::class, 'chaneActualWeight']);
+        });
+        Route::middleware('permission:manage-inventory')->group(function () {
+            Route::post('/inventory/flour-entry', [SmallItemsController::class, 'flourEntry']);
+        });
+        Route::middleware('permission:view-inventory|manage-inventory')->group(function () {
+            Route::get('/inventory/materials', [SmallItemsController::class, 'materials']);
+        });
+        // درخواست مرخصی خود کارمند؛ مساعده از قبل مسیر خودش را دارد.
+        Route::post('/leave-requests', [SmallItemsController::class, 'storeLeaveRequest']);
+        Route::get('/leave-requests/mine', [SmallItemsController::class, 'myLeaveRequests']);
+        Route::middleware('permission:manage-bakery')->group(function () {
+            Route::post('/backups/restore-test', [BackupController::class, 'restoreTest']);
         });
 
         // --- «ویرایش سوابق»: ویرایش و حذف با دلیل، فقط برای مدیر ---

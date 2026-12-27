@@ -77,6 +77,9 @@ class InventoryMovement extends Model
         'source_id',
         'note',
         'reverses_movement_id',
+        'factory_name',
+        'received_on',
+        'receipt_photo_path',
     ];
 
     protected function casts(): array

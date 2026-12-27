@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import 'app_version.dart';
 import 'device_os.dart';
 import 'offline_queue.dart';
+import 'offline_sync.dart';
 import 'response_cache.dart';
 
 /// Thrown for any non-2xx API response, carrying the backend's Persian message.
@@ -557,15 +558,140 @@ class ApiClient {
     }
   }
 
+  /// یک مورد از قرارداد همگام‌سازی را همین حالا می‌فرستد؛ اگر اینترنت
+  /// نبود (یا سرور هنوز این مسیر را ندارد) در همان صف ماندگار می‌نشیند
+  /// تا با اتصال بعدی برود. هیچ ثبتی گم نمی‌شود و «ثبت شد» یعنی یا
+  /// رسیده یا در صف است — برگشتی این دو را از هم جدا می‌گوید.
+  Future<({bool queued, String uuid})> postSyncItem(
+    String type,
+    Map<String, dynamic> payload, {
+    required String label,
+  }) async {
+    final item = QueuedRequest(
+      id: _uuid.v4(),
+      path: '/offline/sync',
+      body: {'type': type, 'payload': payload},
+      label: label,
+      createdAt: DateTime.now(),
+    );
+
+    try {
+      final body = await post(
+          '/offline/sync',
+          {
+            'items': [syncItemJson(item)],
+          },
+          item.id);
+      final result = parseSyncResults(body, [item]).single;
+
+      if (result.outcome == SyncItemOutcome.conflict) {
+        throw ApiException(
+            result.message ?? 'سرور این ثبت را نپذیرفت. دوباره بررسی کنید.');
+      }
+      if (result.outcome == SyncItemOutcome.waiting) {
+        await _queue.enqueue(item);
+        return (queued: true, uuid: item.id);
+      }
+      return (queued: false, uuid: item.id);
+    } on ApiException catch (e) {
+      // قطعی اینترنت یا نبودن مسیر روی سرور فعلی: ثبت نگه داشته می‌شود.
+      if (e.isConnectivityError || e.statusCode == 404) {
+        await _queue.enqueue(item);
+        return (queued: true, uuid: item.id);
+      }
+      rethrow;
+    } catch (_) {
+      await _queue.enqueue(item);
+      return (queued: true, uuid: item.id);
+    }
+  }
+
   /// Resends everything queued, in the order it was recorded. Stops at the
   /// first connectivity failure (still offline) rather than reordering
   /// what is left; a real server error drops just that one entry, since
   /// retrying it unchanged would only fail the same way again.
+  ///
+  /// فروش و چانه (و موردهای تازهٔ قرارداد) دسته‌ای از راه /offline/sync
+  /// می‌روند و وضعیت هر کدام جدا خوانده می‌شود: رسیده از صف برداشته
+  /// می‌شود، تعارض با دلیل سرور به فهرست ردشده‌ها می‌رود تا کاربر
+  /// ببیندش، و بی‌وضعیت در صف می‌ماند. سروری که هنوز مسیر دسته‌ای را
+  /// ندارد (۴۰۴) برای موردهای قدیمی همان بازپخش مستقیم قبلی را می‌گیرد.
   Future<({int sent, int failed, int remaining})> syncQueue() async {
     var sent = 0;
     var failed = 0;
+    final items = await _queue.all();
+    var index = 0;
 
-    for (final item in await _queue.all()) {
+    while (index < items.length) {
+      final item = items[index];
+
+      if (isSyncItem(item)) {
+        // دستهٔ پیوستهٔ موردهای همگام‌سازی، به همان ترتیب ثبت.
+        final batch = <QueuedRequest>[];
+        while (index < items.length && isSyncItem(items[index])) {
+          batch.add(items[index]);
+          index++;
+        }
+
+        try {
+          final body = await post('/offline/sync', {
+            'items': [for (final b in batch) syncItemJson(b)],
+          });
+          final results = parseSyncResults(body, batch);
+          for (var i = 0; i < batch.length; i++) {
+            switch (results[i].outcome) {
+              case SyncItemOutcome.sent:
+                await _queue.remove(batch[i].id);
+                sent++;
+              case SyncItemOutcome.conflict:
+                await _queue.reject(
+                    batch[i],
+                    results[i].message ??
+                        'سرور این ثبت را با دادهٔ فعلی ناسازگار دانست.');
+                failed++;
+              case SyncItemOutcome.waiting:
+                break; // در صف می‌ماند؛ دفعهٔ بعد دوباره پرسیده می‌شود
+            }
+          }
+          continue;
+        } on ApiException catch (e) {
+          if (e.isConnectivityError) break;
+          if (e.statusCode != 404) {
+            for (final b in batch) {
+              await _queue.reject(b, e.message);
+              failed++;
+            }
+            continue;
+          }
+          // سرور قدیمی: موردهای مسیر‌دار مستقیم بازپخش می‌شوند و
+          // موردهای قرارداد تازه در صف می‌مانند تا سرور برسد.
+          var stopped = false;
+          for (final b in batch) {
+            if (b.path == '/offline/sync') continue;
+            try {
+              await post(b.path, b.body, b.id);
+              await _queue.remove(b.id);
+              sent++;
+            } on ApiException catch (inner) {
+              if (inner.isConnectivityError) {
+                stopped = true;
+                break;
+              }
+              await _queue.reject(b, inner.message);
+              failed++;
+            } catch (_) {
+              stopped = true;
+              break;
+            }
+          }
+          if (stopped) break;
+          continue;
+        } catch (_) {
+          break;
+        }
+      }
+
+      index++;
       try {
         // The id is the name the first attempt used. Same name, so a
         // write that did land is recognised rather than repeated.

@@ -53,6 +53,8 @@ class Purchase extends Model
         'paid_amount',
         'bank_account_id',
         'note',
+        'receipt_photo_path',
+        'factory_name',
     ];
 
     /**

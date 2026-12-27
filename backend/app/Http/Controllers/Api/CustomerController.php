@@ -17,6 +17,9 @@ class CustomerController extends Controller
     public function index(Request $request): JsonResponse
     {
         $customers = Customer::query()
+            ->when($request->query('q'), fn ($q, $term) => $q->where(fn ($w) => $w
+                ->where('name', 'like', "%{$term}%")
+                ->orWhere('phone', 'like', $term.'%')))
             ->when($request->query('type'), fn ($q, $t) => $q->where('type', $t))
             ->when($request->boolean('active_only', true), fn ($q) => $q->active())
             // Sellers want buyers; the consignment screen wants partners.
@@ -32,6 +35,9 @@ class CustomerController extends Controller
                 'contact_name' => $c->contact_name,
                 'phone' => $c->phone,
                 'is_active' => $c->is_active,
+                'credit_limit' => $c->credit_limit !== null ? (float) $c->credit_limit : null,
+                'credit_due_days' => $c->credit_due_days,
+                'daily_quota' => $c->daily_quota,
             ]);
 
         return $this->success($customers);
@@ -46,6 +52,9 @@ class CustomerController extends Controller
             'phone' => ['nullable', 'string', 'max:20'],
             'address' => ['nullable', 'string', 'max:500'],
             'note' => ['nullable', 'string', 'max:500'],
+            'credit_limit' => ['nullable', 'numeric', 'min:0'],
+            'credit_due_days' => ['nullable', 'integer', 'min:0', 'max:365'],
+            'daily_quota' => ['nullable', 'integer', 'min:0', 'max:100000'],
         ]);
 
         $customer = Customer::create($data + ['is_active' => true]);
@@ -63,6 +72,9 @@ class CustomerController extends Controller
             'address' => ['sometimes', 'nullable', 'string', 'max:500'],
             'is_active' => ['sometimes', 'boolean'],
             'note' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'credit_limit' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'credit_due_days' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:365'],
+            'daily_quota' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000'],
         ]);
 
         $customer->update($data);

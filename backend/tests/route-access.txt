@@ -27,6 +27,7 @@ GET api/v1/app/latest                                       (public)
 GET api/v1/attendance/my-history                            admin, chane_gir, dough_maker, seller, shater
 GET api/v1/attendance/roster                                admin, chane_gir, dough_maker, seller, shater
 GET api/v1/attendance/today                                 admin, chane_gir, dough_maker, seller, shater
+GET api/v1/attendance/today-summary                         admin
 GET api/v1/audit-logs                                       admin
 GET api/v1/backups                                          admin
 GET api/v1/bakeries/mine                                    (any signed-in)
@@ -48,7 +49,10 @@ GET api/v1/consignment-flour/partners                       admin, seller
 GET api/v1/consignment-flour/partners/{customer}/report     admin, seller
 GET api/v1/consignment-flour/partners/{customer}/statement  admin, seller
 GET api/v1/customer-debts                                   admin
+GET api/v1/customer-debts/{customer}/receipt                admin
 GET api/v1/customers                                        (any signed-in)
+GET api/v1/customers/daily-quota                            admin, seller
+GET api/v1/customers/search                                 admin, seller
 GET api/v1/customers/types                                  (any signed-in)
 GET api/v1/customers/{customer}/interactions                admin
 GET api/v1/deliveries                                       admin, seller
@@ -60,9 +64,16 @@ GET api/v1/diesel/quota                                     admin, seller
 GET api/v1/diesel/tank                                      admin, seller
 GET api/v1/dough-entries/my-history                         admin, dough_maker, seller
 GET api/v1/dough-entries/pending                            admin, chane_gir, seller
+GET api/v1/dough/rest-timer                                 admin, chane_gir, dough_maker, seller, shater
 GET api/v1/expenses                                         admin
 GET api/v1/expenses/categories                              admin
 GET api/v1/expenses/insurance-summary                       admin
+GET api/v1/finance/budget                                   admin
+GET api/v1/finance/card-to-card                             admin
+GET api/v1/finance/compare                                  admin
+GET api/v1/finance/export.csv                               admin
+GET api/v1/finance/pnl                                      admin
+GET api/v1/finance/search                                   admin
 GET api/v1/flour-allocations                                admin, seller
 GET api/v1/flour-allocations/current                        admin, seller
 GET api/v1/flour-sales/options                              admin, seller
@@ -78,17 +89,24 @@ GET api/v1/incomes                                          admin
 GET api/v1/incomes/categories                               admin
 GET api/v1/inventory                                        admin, seller
 GET api/v1/inventory/flour/day                              admin, seller
+GET api/v1/inventory/materials                              admin, seller
 GET api/v1/inventory/movements                              admin, seller
+GET api/v1/leave-requests                                   admin
+GET api/v1/leave-requests/mine                              (any signed-in)
 GET api/v1/loans                                            admin
 GET api/v1/me                                               (any signed-in)
 GET api/v1/my-collections                                   admin, seller
+GET api/v1/oven-batches                                     admin, chane_gir, dough_maker, seller, shater
 GET api/v1/owner-home                                       admin
 GET api/v1/penalty-requests                                 admin
 GET api/v1/penalty-requests/mine                            admin, seller
 GET api/v1/penalty-requests/options                         admin, seller
+GET api/v1/phone-orders                                     admin, seller
 GET api/v1/pos-device-reports                               admin
 GET api/v1/pos-device-reports/status                        admin, seller
 GET api/v1/pos-device-reports/{posDeviceReport}/photo       admin, seller
+GET api/v1/pos-device-reports/{posDeviceReport}/reconciliationadmin
+GET api/v1/production-notes                                 admin, chane_gir, dough_maker, seller, shater
 GET api/v1/purchases                                        admin
 GET api/v1/purchases/mine                                   admin, seller
 GET api/v1/purchases/options                                admin, seller
@@ -131,6 +149,7 @@ GET api/v1/salary-requests/mine                             (any signed-in)
 GET api/v1/sales/my-account                                 admin, seller
 GET api/v1/sales/my-account/ledger                          admin, seller
 GET api/v1/sales/payment-types                              (any signed-in)
+GET api/v1/sales/ready-stock                                admin, seller
 GET api/v1/sales/staff                                      admin, seller
 GET api/v1/sales/today                                      admin, seller
 GET api/v1/seller-accounts                                  admin
@@ -140,12 +159,14 @@ GET api/v1/seller-accounts/{seller}/history                 admin
 GET api/v1/seller-accounts/{seller}/ledger                  admin
 GET api/v1/seller-page                                      admin
 GET api/v1/seller-warning-rules                             admin
+GET api/v1/sellers/performance                              admin
 GET api/v1/settlement-requests                              admin, seller
 GET api/v1/settlement-requests/account                      admin, seller
 GET api/v1/settlement-requests/settleable                   admin, seller
 GET api/v1/shares                                           admin
 GET api/v1/shares/settlements                               admin
 GET api/v1/shares/split                                     admin
+GET api/v1/smart/overview                                   admin
 GET api/v1/staff-accounts/{person}                          admin
 GET api/v1/staff-adjustments                                admin
 GET api/v1/staff-adjustments/period                         admin
@@ -173,9 +194,11 @@ PATCH api/v1/diesel/quota                                   admin, seller
 PATCH api/v1/expenses/{expense}                             admin
 PATCH api/v1/incomes/{income}                               admin
 PATCH api/v1/inventory/{key}/threshold                      admin, seller
+PATCH api/v1/leave-requests/{leaveRequest}                  admin
 PATCH api/v1/penalty-requests/{penaltyRequest}/approve      admin
 PATCH api/v1/penalty-requests/{penaltyRequest}/cancel       admin
 PATCH api/v1/penalty-requests/{penaltyRequest}/reject       admin
+PATCH api/v1/phone-orders/{phoneOrder}                      admin, seller
 PATCH api/v1/salaries/{salary}                              admin
 PATCH api/v1/salaries/{salary}/mark-paid                    admin
 PATCH api/v1/salary-requests/{salaryRequest}/reject         admin
@@ -194,6 +217,7 @@ POST api/v1/attendance/check-out/{user}                     admin, chane_gir, do
 POST api/v1/auth/otp/request                                (public)
 POST api/v1/auth/otp/verify                                 (public)
 POST api/v1/backups                                         admin
+POST api/v1/backups/restore-test                            admin
 POST api/v1/bakery-applications                             (public)
 POST api/v1/bakery-applications/{application}/approve       admin
 POST api/v1/bakery-applications/{application}/reject        admin
@@ -208,6 +232,7 @@ POST api/v1/bank-sms/{sms}/ignore                           admin
 POST api/v1/bank-sms/{sms}/link                             admin
 POST api/v1/cash-counts                                     admin
 POST api/v1/chane-entries                                   admin, chane_gir, seller
+POST api/v1/chane-entries/{chane}/actual-weight             admin, chane_gir, seller
 POST api/v1/change-password                                 admin, chane_gir, dough_maker, seller, shater
 POST api/v1/consignment-flour                               admin, seller
 POST api/v1/consignment-flour/partners/{customer}/report    admin, seller
@@ -221,6 +246,8 @@ POST api/v1/diesel/deliveries                               admin, seller
 POST api/v1/diesel/tank-readings                            admin, seller
 POST api/v1/dough-entries                                   admin, dough_maker, seller
 POST api/v1/expenses                                        admin
+POST api/v1/finance/budget                                  admin
+POST api/v1/finance/simulate                                admin
 POST api/v1/flour-allocations                               admin, seller
 POST api/v1/flour-sales                                     admin, seller
 POST api/v1/flour/movements                                 admin
@@ -228,20 +255,31 @@ POST api/v1/forgot-password                                 (public)
 POST api/v1/holidays                                        admin
 POST api/v1/incomes                                         admin
 POST api/v1/interactions/{interaction}/complete             admin
+POST api/v1/inventory/flour-entry                           admin, seller
 POST api/v1/inventory/movements                             admin, seller
+POST api/v1/leave-requests                                  (any signed-in)
 POST api/v1/loans/{loan}/payments                           admin
 POST api/v1/login                                           (public)
 POST api/v1/logout                                          (any signed-in)
 POST api/v1/my-collections/{customer}/collect               admin, seller
+POST api/v1/offline/sync                                    (any signed-in)
+POST api/v1/oven-batches                                    admin, chane_gir, seller, shater
+POST api/v1/oven-batches/{ovenBatch}/exit                   admin, chane_gir, seller, shater
 POST api/v1/penalty-requests                                admin, seller
+POST api/v1/phone-orders                                    admin, seller
+POST api/v1/phone-orders/{phoneOrder}/ready                 admin, seller
 POST api/v1/pos-device-reports                              admin, seller
 POST api/v1/pos-device-reports/parse-photo                  admin, seller
+POST api/v1/pos-device-reports/{posDeviceReport}/approve    admin
+POST api/v1/production-notes                                admin, chane_gir, dough_maker, seller, shater
 POST api/v1/purchases                                       admin, seller
 POST api/v1/records/{type}/{id}/delete                      admin
 POST api/v1/reset-password                                  (public)
 POST api/v1/salaries                                        admin
 POST api/v1/salary-requests                                 (any signed-in)
 POST api/v1/sales                                           admin, seller
+POST api/v1/sales/quick                                     admin, seller
+POST api/v1/sales/undo-last                                 admin, seller
 POST api/v1/seller-accounts/{seller}/settle                 admin
 POST api/v1/seller-accounts/{seller}/settle-loaves          admin
 POST api/v1/seller-settlements/{record}/reverse             admin
@@ -261,6 +299,7 @@ PUT api/v1/bakery                                           admin
 PUT api/v1/bank-accounts/{account}                          admin
 PUT api/v1/customers/{customer}                             admin
 PUT api/v1/expenses/{expense}                               admin
+PUT api/v1/finance/card-to-card                             admin
 PUT api/v1/flour-allocations/{allocation}                   admin, seller
 PUT api/v1/holidays/{holiday}                               admin
 PUT api/v1/incomes/{income}                                 admin

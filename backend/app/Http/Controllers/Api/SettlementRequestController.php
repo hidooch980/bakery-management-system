@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Filament\Resources\SaleResource;
 use App\Http\Controllers\Controller;
+use App\Models\PosDeviceReport;
 use App\Models\Sale;
 use App\Models\SettlementRequest;
 use App\Support\AppCalendar;
@@ -49,6 +50,8 @@ class SettlementRequestController extends Controller
             // amount instead of picking sales. The two are exclusive:
             // one says how much, the other says which.
             'amount' => ['nullable', 'numeric', 'min:0'],
+            // گزارش دستگاه نانینوی همین شیفت؛ عکسش روی سند تسویه می‌نشیند.
+            'pos_device_report_id' => ['nullable', 'integer', 'exists:pos_device_reports,id'],
         ]);
 
         $seller = $request->user();
@@ -182,6 +185,10 @@ class SettlementRequestController extends Controller
             'paid_card' => $paidCard,
             'paid_breakdown' => $breakdown ?: null,
             'sale_ids' => $chosen,
+            'pos_device_report_id' => $data['pos_device_report_id'] ?? null,
+            'device_photo_path' => isset($data['pos_device_report_id'])
+                ? PosDeviceReport::query()->whereKey($data['pos_device_report_id'])->value('photo_path')
+                : null,
         ]);
 
         return $this->success(

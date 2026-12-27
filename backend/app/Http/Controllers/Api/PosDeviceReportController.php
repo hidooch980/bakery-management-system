@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\PosDeviceReport;
 use App\Support\CurrentBakery;
 use App\Support\Money;
+use App\Support\NaninoReconciliation;
 use App\Support\PosDeviceReports;
 use App\Support\PosPhotoOcr;
 use App\Traits\ApiResponse;
@@ -83,6 +84,10 @@ class PosDeviceReportController extends Controller
             'report_date' => ['required', 'date', 'before:today'],
             'bread_count' => ['required', 'integer', 'min:0', 'max:50000'],
             'charity_amount' => ['nullable', 'integer', 'min:0'],
+            // مبلغ و تعداد تراکنش خود دستگاه، از عکس یا اصلاح دستی.
+            'device_amount' => ['nullable', 'numeric', 'min:0'],
+            'transaction_count' => ['nullable', 'integer', 'min:0', 'max:100000'],
+            'seller_id' => ['nullable', 'integer', 'exists:users,id'],
             'photo' => [$existing ? 'nullable' : 'required', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'],
             'note' => ['nullable', 'string', 'max:500'],
         ], [
@@ -103,6 +108,9 @@ class PosDeviceReportController extends Controller
         }
 
         $report->fill([
+            'device_amount' => isset($data['device_amount']) ? (float) $data['device_amount'] : $report->device_amount,
+            'transaction_count' => $data['transaction_count'] ?? $report->transaction_count,
+            'seller_id' => $data['seller_id'] ?? $report->seller_id ?? $request->user()->id,
             'bread_count' => (int) $data['bread_count'],
             'charity_amount' => (int) ($data['charity_amount'] ?? 0),
             'note' => $data['note'] ?? null,
@@ -114,7 +122,13 @@ class PosDeviceReportController extends Controller
             Storage::disk('local')->delete($oldPhoto);
         }
 
-        return $this->success(PosDeviceReports::sellerJson($report->refresh()), 'گزارش دستگاه ثبت شد.', $existing ? 200 : 201);
+        $reconciliation = NaninoReconciliation::store($report->refresh());
+
+        return $this->success(
+            PosDeviceReports::sellerJson($report->refresh()) + ['reconciliation' => $reconciliation],
+            'گزارش دستگاه ثبت شد.',
+            $existing ? 200 : 201,
+        );
     }
 
     /** عکس خصوصی؛ فقط برای همان نانوایی. */
@@ -135,6 +149,28 @@ class PosDeviceReportController extends Controller
             'Content-Type' => $disk->mimeType($report->photo_path) ?: 'image/jpeg',
             'Cache-Control' => 'private, max-age=3600',
         ]);
+    }
+
+    /** مغایرت‌گیری یک گزارش با فروش کارتخوانِ همان شیفت. */
+    public function reconciliation(PosDeviceReport $posDeviceReport): JsonResponse
+    {
+        return $this->success(NaninoReconciliation::store($posDeviceReport));
+    }
+
+    /** تأیید مدیر برای بستن شیفت مغایرت‌دار. */
+    public function approve(Request $request, PosDeviceReport $posDeviceReport): JsonResponse
+    {
+        $result = NaninoReconciliation::store($posDeviceReport);
+        $posDeviceReport->forceFill([
+            'approved_by' => $request->user()->id,
+            'approved_at' => now(),
+            'reconciliation_status' => $result['status'] === 'matched' ? 'matched' : 'approved',
+        ])->saveQuietly();
+
+        return $this->success(
+            NaninoReconciliation::reconcile($posDeviceReport->refresh()),
+            'مغایرت این شیفت با تأیید مدیر بسته شد.',
+        );
     }
 
     /** مقایسهٔ روزانهٔ گزارش دستگاه با نان کارتخوانِ ثبت ما، برای مدیر. */
@@ -204,6 +240,13 @@ class PosDeviceReportController extends Controller
                 'photo_url' => $r->photo_url,
                 'note' => $r->note,
                 'submitted_at' => $r->submitted_at?->toIso8601String(),
+                'device_amount' => $r->device_amount !== null ? (float) $r->device_amount : null,
+                'transaction_count' => $r->transaction_count,
+                'reconciliation_status' => $r->reconciliation_status,
+                'difference_amount' => $r->difference_amount !== null ? (float) $r->difference_amount : null,
+                'difference_count' => $r->difference_count,
+                'reason_breakdown' => $r->reason_breakdown,
+                'approved_at' => $r->approved_at?->toIso8601String(),
             ];
         }
 

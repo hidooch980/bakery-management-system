@@ -15,6 +15,8 @@ import 'my_purchases_screen.dart';
 import 'my_salary_screen.dart';
 import 'my_devices_screen.dart';
 import 'update_screen.dart';
+import 'requests_screen.dart';
+import 'role_guide_screen.dart';
 import '../../theme/app_theme.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -132,6 +134,16 @@ class SettingsScreen extends StatelessWidget {
                       ),
                   ],
                 ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Card(
+              child: SwitchListTile(
+                secondary: const Icon(Icons.text_increase_rounded),
+                title: const Text('فونت بزرگ'),
+                subtitle: const Text('نوشته‌های برنامه درشت‌تر می‌شوند'),
+                value: theme.largeFont,
+                onChanged: theme.setLargeFont,
               ),
             ),
             const SizedBox(height: 24),
@@ -304,6 +316,34 @@ class SettingsScreen extends StatelessWidget {
                           ),
                   ),
 
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.menu_book_outlined),
+                    title: const Text('راهنمای کار با برنامه'),
+                    subtitle: const Text('قدم‌به‌قدم برای نقش شما'),
+                    trailing: const Icon(Icons.chevron_left_rounded),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const RoleGuideScreen(),
+                      ),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.event_busy_outlined),
+                    title: const Text('درخواست مرخصی'),
+                    subtitle: const Text('مدیر با یک لمس تأیید می‌کند'),
+                    trailing: const Icon(Icons.chevron_left_rounded),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => LeaveRequestScreen(
+                          api: context.read<BakeryApi>(),
+                        ),
+                      ),
+                    ),
+                  ),
                   const Divider(height: 1),
                   ListTile(
                     leading: const Icon(Icons.system_update_rounded),
