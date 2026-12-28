@@ -109,7 +109,7 @@ class PowerOutageController extends Controller
             'end_time' => $isScheduled ? $validated['end_time'] : null,
             'reason' => $isScheduled ? ($validated['reason'] ?? null) : null,
             'source' => PowerOutageSchedule::SOURCE_MANUAL, // ثبت دستی هرگز خودش را برق من جا نمی‌زند
-            'checked_at' => $validated['status'] === PowerOutageSchedule::STATUS_UNKNOWN ? null : $nowTehran->copy()->utc(),
+            'checked_at' => $validated['status'] === PowerOutageSchedule::STATUS_UNKNOWN ? null : $nowTehran->copy(),
             'updated_by' => $request->user()?->id,
         ];
 
@@ -194,7 +194,7 @@ class PowerOutageController extends Controller
             [
                 'mobile' => $validated['mobile'],
                 'token' => $token,
-                'connected_at' => Carbon::now(self::TIMEZONE)->utc(),
+                'connected_at' => Carbon::now(self::TIMEZONE),
                 'last_error' => null,
                 'connected_by' => $request->user()?->id,
             ]

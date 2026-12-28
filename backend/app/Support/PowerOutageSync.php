@@ -77,7 +77,7 @@ class PowerOutageSync
                 'reason' => $first['reason'] ?? null,
                 'windows' => $windows,
                 'source' => PowerOutageSchedule::SOURCE_BARGHEMAN,
-                'checked_at' => $now->copy()->utc(),
+                'checked_at' => $now->copy(),
                 'updated_by' => $userId,
             ]);
             $updated++;
@@ -97,7 +97,7 @@ class PowerOutageSync
 
         if ($connection !== null) {
             $connection->update([
-                'last_success_at' => $now->copy()->utc(),
+                'last_success_at' => $now->copy(),
                 'last_error' => $errors === [] ? null : 'استعلام '.implode(' و ', $errors).' ناموفق بود.',
             ]);
         }

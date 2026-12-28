@@ -328,6 +328,7 @@ class PowerOutageTest extends TestCase
             ->assertJsonPath('data.alert.area_name', 'شهر هیدوچ')
             ->assertJsonPath('data.alert.start_time', '14:00')
             // چک خودکار ساعتی: چک بعدی سرِ ساعت بعد و داده تازه است.
+            ->assertJsonPath('data.last_checked_at', '2026-12-27T12:30:00+03:30')
             ->assertJsonPath('data.next_check_at', '2026-12-27T13:00:00+03:30')
             ->assertJsonPath('data.is_stale', false);
 
