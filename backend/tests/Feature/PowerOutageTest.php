@@ -450,7 +450,7 @@ class PowerOutageTest extends TestCase
             ->assertJsonPath('data.areas.0.start_time', '14:00');
     }
 
-    public function test_سیب_در_حساب_نیست_دلیل_روی_کارت_سیب_می‌نشیند_و_هیدوچ_به‌روز_می‌شود(): void
+    public function test_سیب_در_حساب_نیست_ولی_استعلام_مستقیم_هر_دو_منطقه_را_به‌روز_می‌کند(): void
     {
         config()->set('services.bargheman.token', 'test-token');
         config()->set('services.bargheman.base_url', 'https://uiapi2.saapa.ir');
@@ -463,7 +463,7 @@ class PowerOutageTest extends TestCase
             if (str_ends_with($url, '/api/ebills/AddBill')) {
                 return Http::response(['message' => 'not allowed'], 400);
             }
-            $this->assertSame('7077112309126', $request['bill_id']);
+            $this->assertContains($request['bill_id'], ['7077112309126', '7112797409128']);
 
             return Http::response(['data' => [
                 ['outage_date' => '1405/10/06', 'outage_start_time' => '14:00', 'outage_stop_time' => '16:00'],
@@ -477,9 +477,9 @@ class PowerOutageTest extends TestCase
             ->assertJsonPath('data.areas.0.sync_error', null)
             ->assertJsonPath('data.areas.0.bill_in_account', true)
             ->assertJsonPath('data.areas.1.area_key', 'sib')
+            ->assertJsonPath('data.areas.1.status', 'scheduled')
+            ->assertJsonPath('data.areas.1.sync_error', null)
             ->assertJsonPath('data.areas.1.bill_in_account', false);
-        $this->assertStringContainsString('در حساب «برق من» شما نیست', (string) $response->json('data.areas.1.sync_error'));
-        $this->assertStringContainsString('شهر سیب', (string) $response->json('message'));
     }
 
     public function test_قبض_سیب_خودکار_به_حساب_اضافه_و_به‌روز_می‌شود(): void

@@ -84,6 +84,7 @@ class PowerOutageSync
                 $area->update(['bill_id' => $billId]);
             }
 
+            $billMissingFromAccount = false;
             if ($accountBillIds !== null && ! in_array($billId, $accountBillIds, true)) {
                 try {
                     $this->client->addBillToAccount($token, $billId);
@@ -105,12 +106,14 @@ class PowerOutageSync
                 } catch (RuntimeException) {
                     // افزودن خودکار نشد؛ پایین با بررسی دوباره معلوم می‌شود.
                 }
-                if (! in_array($billId, $accountBillIds ?? [], true)) {
-                    $message = 'شناسهٔ قبض '.$area->area_name.' در حساب «برق من» شما نیست و خودکار هم اضافه نشد؛ در اپ «برق من» این شناسهٔ قبض را به اشتراک‌هایتان اضافه کنید، بعد اینجا «تلاش دوباره» را بزنید.';
-                    $area->update(['last_error' => $message, 'last_attempt_at' => $now->copy(), 'bill_in_account' => false]);
-                    $errors[] = $area->area_name;
-
-                    continue;
+                // نبودن قبض در فهرست حساب، استعلام مستقیم را سد نمی‌کند:
+                // سامانه برای شناسهٔ قبض درست حتی بدون ثبت در حساب هم
+                // خاموشی را می‌دهد (هیدوچ همین‌طور کار می‌کرد) و فهرست
+                // GetBills ممکن است ناقص خوانده شود. فقط اگر استعلام
+                // مستقیم هم شکست خورد، این نکته به دلیل خطا افزوده می‌شود.
+                $billMissingFromAccount = ! in_array($billId, $accountBillIds ?? [], true);
+                if ($billMissingFromAccount) {
+                    $area->update(['bill_in_account' => false]);
                 }
             }
 
@@ -133,7 +136,11 @@ class PowerOutageSync
                 return ['refreshed' => false, 'needs_connection' => true, 'message' => $e->getMessage()];
             } catch (RuntimeException $e) {
                 // دلیل دقیق همین منطقه ذخیره می‌شود؛ وضعیت قبلی پاک نمی‌شود.
-                $area->update(['last_error' => $e->getMessage(), 'last_attempt_at' => $now->copy()]);
+                $message = $e->getMessage();
+                if ($billMissingFromAccount) {
+                    $message .= ' شناسهٔ قبض '.$area->area_name.' در حساب «برق من» شما هم نیست و خودکار اضافه نشد؛ در اپ «برق من» آن را به اشتراک‌هایتان اضافه کنید.';
+                }
+                $area->update(['last_error' => $message, 'last_attempt_at' => $now->copy()]);
                 $errors[] = $area->area_name;
 
                 continue;
@@ -155,7 +162,7 @@ class PowerOutageSync
                 'checked_at' => $now->copy(),
                 'last_error' => null,
                 'last_attempt_at' => $now->copy(),
-                'bill_in_account' => $accountBillIds === null ? $area->bill_in_account : true,
+                'bill_in_account' => $accountBillIds === null ? $area->bill_in_account : ! $billMissingFromAccount,
                 'updated_by' => $userId,
             ]);
             $updated++;

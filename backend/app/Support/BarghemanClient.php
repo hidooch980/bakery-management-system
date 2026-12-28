@@ -212,6 +212,12 @@ class BarghemanClient
         }
         $items = $json['data'] ?? $json['items'] ?? null;
         if (! is_array($items)) {
+            // سامانه گاهی انقضای ورود را با وضعیت ۲۰۰ و پیام خطا می‌گوید؛
+            // آن حالت باید اتصال دوباره بخواهد، نه خطای بی‌پایان ساعتی.
+            $apiMessage = self::apiErrorMessage($json, 200);
+            if (preg_match('/منقضی|وارد شوید|مجدداً وارد|unauthori[sz]ed|token.*expir|expir.*token/iu', $apiMessage)) {
+                throw new BarghemanAuthExpired;
+            }
             // پاسخ نامفهوم هرگز «بدون خاموشی» حساب نمی‌شود؛ اگر سامانه
             // پیام خطا داده، همان دلیل دقیق روی کارت منطقه می‌نشیند.
             throw new BarghemanAreaException(self::apiErrorMessage($json, 200) === 'استعلام خاموشی از «برق من» ناموفق بود (کد 200).'
