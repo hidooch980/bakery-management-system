@@ -3,10 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\Bakery;
-use App\Support\BarghemanClient;
 use App\Models\BarghemanConnection;
 use App\Models\PowerOutageSchedule;
 use App\Models\User;
+use App\Support\BarghemanClient;
 use Carbon\Carbon;
 use Database\Seeders\BakerySeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
