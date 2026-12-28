@@ -72,6 +72,9 @@ class Bakery extends Model
         }
     }
 
+    /** توکن نشست نانینو هرگز در پاسخ API دیده نمی‌شود. */
+    protected $hidden = ['nanino_token', 'nanino_refresh_token'];
+
     protected function casts(): array
     {
         return [

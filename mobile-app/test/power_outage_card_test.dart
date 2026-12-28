@@ -103,6 +103,7 @@ PowerOutageOverview _unknownOverview() => PowerOutageOverview.fromJson({
     });
 
 void main() {
+  _smartOutageTests();
   group('کارت وضعیت و ساعت خاموشی برق', () {
     testWidgets('حالت هشدار ساعت خاموشی و شمارش معکوس زنده را نشان می‌دهد',
         (tester) async {
@@ -207,5 +208,41 @@ void main() {
         findsOneWidget,
       );
     });
+  });
+}
+
+void _smartOutageTests() {
+  test('اتصال برق من و خاموشی فردا و پیشنهاد خمیر خوانده می‌شود', () {
+    final overview = PowerOutageOverview.fromJson({
+      'has_outage_today': true,
+      'all_normal_today': false,
+      'last_checked_at': '2026-12-27T13:00:00+03:30',
+      'server_now': '2026-12-27T12:40:00+03:30',
+      'connection': {'connected': true, 'mobile': '09123456789'},
+      'planning_hint': 'خاموشی شهر هیدوچ ساعت 14:00 تا 16:00 است',
+      'areas': [
+        {
+          'area_key': 'hidooch',
+          'area_name': 'شهر هیدوچ',
+          'status': 'scheduled',
+          'start_time': '14:00',
+          'end_time': '16:00',
+          'source': 'bargheman',
+          'is_today': true,
+          'tomorrow': [
+            {
+              'date': '2026-12-28',
+              'start_time': '10:00',
+              'end_time': '12:00',
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(overview.connected, isTrue);
+    expect(overview.planningHint, contains('خاموشی'));
+    expect(overview.areas.first.tomorrow.single.timeRangeLabel,
+        '۱۰:۰۰ تا ۱۲:۰۰');
   });
 }

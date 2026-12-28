@@ -118,6 +118,10 @@ class PosDeviceReportController extends Controller
             'note' => $data['note'] ?? null,
             'submitted_by' => $request->user()->id,
             'submitted_at' => now(),
+            // هر ویرایش، تأیید قبلی مدیر را باطل می‌کند تا گزارش
+            // تغییرکرده همچنان «تأییدشده» نماند.
+            'approved_by' => null,
+            'approved_at' => null,
         ])->save();
 
         if ($oldPhoto && $oldPhoto !== $report->photo_path) {

@@ -130,12 +130,11 @@ class Sms
      */
     private static function viaLog(string $phone, string $message): bool
     {
-        Log::warning('پیامک (بدون سرویس‌دهنده — فقط ثبت شد)', [
-            'to' => $phone,
-            'message' => $message,
-        ]);
+        // بدون سرویس‌دهنده پیامکی فرستاده نشده است؛ متن پیام و کد
+        // بازیابی هم هرگز در لاگ نوشته نمی‌شود.
+        Log::warning('پیامک فرستاده نشد: سرویس‌دهنده تنظیم نشده است.');
 
-        return true;
+        return false;
     }
 
     private static function viaKavenegar(string $phone, string $message): bool

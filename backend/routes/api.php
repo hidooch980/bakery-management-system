@@ -429,8 +429,14 @@ Route::prefix('v1')->group(function () {
 
             // وضعیت و ساعت خاموشی برق مناطق (هیدوچ و سیب) در صفحهٔ اصلی مدیر.
             Route::get('/power-outages', [PowerOutageController::class, 'index']);
-            Route::put('/power-outages/{areaKey}', [PowerOutageController::class, 'update']);
-            Route::post('/power-outages/refresh', [PowerOutageController::class, 'refresh']);
+            // تغییر وضعیت و اتصال حساب برق من فقط کار مدیر است.
+            Route::middleware('role:admin')->group(function () {
+                Route::put('/power-outages/{areaKey}', [PowerOutageController::class, 'update']);
+                Route::post('/power-outages/refresh', [PowerOutageController::class, 'refresh']);
+                Route::post('/power-outages/connect/send-otp', [PowerOutageController::class, 'connectSendOtp']);
+                Route::post('/power-outages/connect/verify-otp', [PowerOutageController::class, 'connectVerifyOtp']);
+                Route::post('/power-outages/disconnect', [PowerOutageController::class, 'disconnect']);
+            });
 
             Route::get('/reports/dashboard', [ReportController::class, 'dashboard']);
             Route::get('/reports/production', [ReportController::class, 'production']);

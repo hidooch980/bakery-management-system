@@ -203,7 +203,7 @@ class _AppGateState extends State<AppGate> {
         AuthStatus.authenticated => UpdatePrompt(
             child: switch (auth.user?.role) {
               UserRole.admin => AdminHomeScreen(
-                  api: api, initialTab: _shortcut == 'chane' ? 1 : 0),
+                  api: api, initialTab: 0),
               UserRole.doughMaker => DoughHomeScreen(api: api),
               UserRole.chaneGir => ChaneHomeScreen(api: api),
               UserRole.shater => ShaterHomeScreen(api: api),

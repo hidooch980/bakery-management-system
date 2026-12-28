@@ -43,7 +43,7 @@ return [
 
     'bargheman' => [
         'token' => env('BARGHEMAN_TOKEN'),
-        'url' => env('BARGHEMAN_URL', 'https://uiapi.saapa.ir/api/ebills/PlannedBlackoutsReport'),
+        'base_url' => env('BARGHEMAN_BASE_URL', 'https://uiapi2.saapa.ir'),
         'timeout' => (int) env('BARGHEMAN_TIMEOUT', 15),
     ],
 

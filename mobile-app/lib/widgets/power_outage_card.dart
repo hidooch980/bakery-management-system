@@ -188,6 +188,7 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
         nowOverride: widget.nowOverride,
         onUpdate: _handleUpdate,
         onRefresh: _handleRefresh,
+        api: widget.api,
       ),
     );
   }
@@ -502,6 +503,7 @@ class PowerOutageDetailsSheet extends StatefulWidget {
     required this.onUpdate,
     required this.onRefresh,
     this.nowOverride,
+    this.api,
   });
 
   final PowerOutageOverview initialData;
@@ -514,6 +516,7 @@ class PowerOutageDetailsSheet extends StatefulWidget {
     String? reason,
   }) onUpdate;
   final Future<PowerOutageRefreshResult> Function() onRefresh;
+  final BakeryApi? api;
 
   @override
   State<PowerOutageDetailsSheet> createState() =>
@@ -566,6 +569,50 @@ class _PowerOutageDetailsSheetState extends State<PowerOutageDetailsSheet> {
       if (mounted) {
         setState(() => _refreshing = false);
       }
+    }
+  }
+
+  Future<void> _openConnectDialog() async {
+    final api = widget.api;
+    if (api == null) {
+      setState(() {
+        _bannerMessage = 'اتصال به سرور در دسترس نیست.';
+        _bannerIsError = true;
+      });
+      return;
+    }
+    final result = await showDialog<PowerOutageRefreshResult>(
+      context: context,
+      builder: (_) => _BarghemanConnectDialog(api: api),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _data = result.overview;
+      _bannerMessage = result.message;
+      _bannerIsError = !result.refreshed;
+    });
+  }
+
+  Future<void> _disconnect() async {
+    final api = widget.api;
+    if (api == null) return;
+    setState(() => _refreshing = true);
+    try {
+      final updated = await api.disconnectBargheman();
+      if (!mounted) return;
+      setState(() {
+        _data = updated;
+        _bannerMessage = 'اتصال «برق من» قطع شد.';
+        _bannerIsError = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _bannerMessage = 'قطع اتصال انجام نشد.';
+        _bannerIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
     }
   }
 
@@ -708,6 +755,30 @@ class _PowerOutageDetailsSheetState extends State<PowerOutageDetailsSheet> {
                   : const Icon(Icons.sync_rounded, size: 18),
               label: const Text('به‌روزرسانی از برق من'),
             ),
+            const SizedBox(height: 8),
+            if (_data.connected)
+              OutlinedButton.icon(
+                onPressed: _refreshing ? null : _disconnect,
+                icon: const Icon(Icons.link_off_rounded, size: 18),
+                label: const Text('حساب برق من وصل است — قطع اتصال'),
+              )
+            else
+              FilledButton.icon(
+                onPressed: _refreshing ? null : _openConnectDialog,
+                icon: const Icon(Icons.bolt_rounded, size: 18),
+                label: const Text('اتصال حساب برق من با کد پیامکی'),
+              ),
+            if (_data.planningHint != null &&
+                _data.planningHint!.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                persianDigits(_data.planningHint!),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: _kOutageAmber,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
             if (_bannerMessage != null) ...[
               const SizedBox(height: 10),
               Container(
@@ -809,6 +880,16 @@ class _AreaDetailTile extends StatelessWidget {
                 fontWeight: FontWeight.w700,
               ),
             ),
+            if (area.tomorrow.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                'فردا: ${area.tomorrow.map((w) => w.timeRangeLabel).join(' و ')}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: _kOutageAmber,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
             if (area.isToday &&
                 area.reason != null &&
                 area.reason!.isNotEmpty) ...[
@@ -967,6 +1048,142 @@ class _OutageTimeDialogState extends State<_OutageTimeDialog> {
         FilledButton(
           onPressed: _submit,
           child: const Text('ذخیره'),
+        ),
+      ],
+    );
+  }
+}
+
+
+/// اتصال حساب «برق من» مدیر با کد پیامکی؛ کد فقط به سرور خودمان
+/// می‌رود و هیچ‌جا ذخیره نمی‌شود.
+class _BarghemanConnectDialog extends StatefulWidget {
+  const _BarghemanConnectDialog({required this.api});
+
+  final BakeryApi api;
+
+  @override
+  State<_BarghemanConnectDialog> createState() =>
+      _BarghemanConnectDialogState();
+}
+
+class _BarghemanConnectDialogState extends State<_BarghemanConnectDialog> {
+  final _mobileCtrl = TextEditingController();
+  final _codeCtrl = TextEditingController();
+  bool _codeSent = false;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _mobileCtrl.dispose();
+    _codeCtrl.dispose();
+    super.dispose();
+  }
+
+  String get _mobile => latinDigits(_mobileCtrl.text).trim();
+
+  Future<void> _sendCode() async {
+    if (!RegExp(r'^09\d{9}$').hasMatch(_mobile)) {
+      setState(() => _error = 'شمارهٔ موبایل مدیر را درست وارد کنید.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.api.sendBarghemanOtp(_mobile);
+      if (!mounted) return;
+      setState(() => _codeSent = true);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'فرستادن کد پیامکی انجام نشد.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _verify() async {
+    final code = latinDigits(_codeCtrl.text).trim();
+    if (!RegExp(r'^\d{4,8}$').hasMatch(code)) {
+      setState(() => _error = 'کد پیامکی را درست وارد کنید.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final result =
+          await widget.api.verifyBarghemanOtp(mobile: _mobile, code: code);
+      if (!mounted) return;
+      Navigator.of(context).pop(result);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = 'اتصال حساب «برق من» انجام نشد.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('اتصال حساب برق من'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'شمارهٔ موبایل حساب «برق من» مدیر را وارد کنید؛ کد پیامکی می‌آید و بعد از تأیید، ساعت خاموشی امروز و فردا خودکار گرفته می‌شود.',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _mobileCtrl,
+            enabled: !_codeSent && !_busy,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'شمارهٔ موبایل مدیر',
+              hintText: '09xxxxxxxxx',
+            ),
+            textDirection: TextDirection.ltr,
+          ),
+          if (_codeSent) ...[
+            const SizedBox(height: 10),
+            TextField(
+              controller: _codeCtrl,
+              enabled: !_busy,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'کد پیامکی',
+              ),
+              textDirection: TextDirection.ltr,
+            ),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('انصراف'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : (_codeSent ? _verify : _sendCode),
+          child: Text(_codeSent ? 'تأیید و اتصال' : 'فرستادن کد پیامکی'),
         ),
       ],
     );

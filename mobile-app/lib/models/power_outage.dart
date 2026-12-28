@@ -14,6 +14,7 @@ class PowerOutageArea {
     required this.source,
     required this.checkedAtRaw,
     required this.isToday,
+    this.tomorrow = const [],
   });
 
   final String areaKey;
@@ -27,6 +28,7 @@ class PowerOutageArea {
   final String source; // manual | bargheman
   final String? checkedAtRaw;
   final bool isToday;
+  final List<PowerOutageWindow> tomorrow;
 
   factory PowerOutageArea.fromJson(Map<String, dynamic> json) {
     return PowerOutageArea(
@@ -41,6 +43,10 @@ class PowerOutageArea {
       source: (json['source'] ?? 'manual').toString(),
       checkedAtRaw: json['checked_at']?.toString(),
       isToday: json['is_today'] == true,
+      tomorrow: ((json['tomorrow'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => PowerOutageWindow.fromJson(e.cast<String, dynamic>()))
+          .toList(),
     );
   }
 
@@ -115,6 +121,8 @@ class PowerOutageOverview {
     required this.allNormalToday,
     required this.lastCheckedAtRaw,
     required this.serverNowRaw,
+    this.connected = false,
+    this.planningHint,
     DateTime? fetchedAtLocal,
   }) : fetchedAtLocal = fetchedAtLocal ?? DateTime.now();
 
@@ -123,6 +131,8 @@ class PowerOutageOverview {
   final bool allNormalToday;
   final String? lastCheckedAtRaw;
   final String? serverNowRaw;
+  final bool connected;
+  final String? planningHint;
   final DateTime fetchedAtLocal;
 
   factory PowerOutageOverview.fromJson(Map<String, dynamic> json) {
@@ -136,6 +146,8 @@ class PowerOutageOverview {
       allNormalToday: json['all_normal_today'] == true,
       lastCheckedAtRaw: json['last_checked_at']?.toString(),
       serverNowRaw: json['server_now']?.toString(),
+      connected: (json['connection'] as Map?)?['connected'] == true,
+      planningHint: json['planning_hint']?.toString(),
     );
   }
 
@@ -191,4 +203,31 @@ class PowerOutageRefreshResult {
       message: (body['message'] ?? '').toString(),
     );
   }
+}
+
+
+/// یک بازهٔ خاموشی برنامه‌ریزی‌شدهٔ یک روز.
+class PowerOutageWindow {
+  const PowerOutageWindow({
+    required this.date,
+    required this.startTime,
+    required this.endTime,
+    this.reason,
+  });
+
+  final String date;
+  final String startTime;
+  final String endTime;
+  final String? reason;
+
+  factory PowerOutageWindow.fromJson(Map<String, dynamic> json) {
+    return PowerOutageWindow(
+      date: (json['date'] ?? '').toString(),
+      startTime: (json['start_time'] ?? '').toString(),
+      endTime: (json['end_time'] ?? '').toString(),
+      reason: json['reason']?.toString(),
+    );
+  }
+
+  String get timeRangeLabel => persianDigits('$startTime تا $endTime');
 }

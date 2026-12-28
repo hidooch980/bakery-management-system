@@ -26,6 +26,13 @@ class Money
 
     public static function currency(): string
     {
+        // واحد پول نانوایی جاری، نه اولین نانوایی جدول؛ در مغازهٔ
+        // دوم با واحد متفاوت، خواندن اولی مبلغ‌ها را ده برابر می‌کرد.
+        $currentId = CurrentBakery::id();
+        if ($currentId !== null) {
+            return Bakery::query()->whereKey($currentId)->value('currency') ?? self::TOMAN;
+        }
+
         return self::$cachedCurrency ??= Bakery::query()->value('currency') ?? self::TOMAN;
     }
 

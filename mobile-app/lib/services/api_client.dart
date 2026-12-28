@@ -42,6 +42,16 @@ class ApiException implements Exception {
 
   bool get isForbidden => statusCode == 403;
 
+  /// خطای گذرا: سرور یا نشست موقتاً جواب نمی‌دهد و تلاش دوباره
+  /// می‌تواند موفق شود؛ چنین ثبتی هرگز ردشده حساب نمی‌شود و در
+  /// صف می‌ماند تا اتصال یا نشست برگردد.
+  bool get isTransient =>
+      statusCode == 401 ||
+      statusCode == 403 ||
+      statusCode == 408 ||
+      statusCode == 429 ||
+      (statusCode != null && statusCode! >= 500);
+
   @override
   String toString() => message;
 }
@@ -210,7 +220,12 @@ class ApiClient {
 
   Future<String?> readToken() => _storage.read(key: _tokenKey);
 
-  Future<void> clearToken() => _storage.delete(key: _tokenKey);
+  Future<void> clearToken() async {
+    await _storage.delete(key: _tokenKey);
+    // گوشی مشترک: پاسخ‌های ذخیره‌شدهٔ نفر قبلی نباید به نفر بعدی برسد.
+    // صف ثبت‌های ارسال‌نشده پاک نمی‌شود تا کاری گم نشود.
+    await clearCache();
+  }
 
   /// انتخابِ مغازه را از دفعهٔ قبل برمی‌دارد.
   ///
@@ -422,7 +437,7 @@ class ApiClient {
 
       return body;
     } on ApiException catch (e) {
-      if (!e.isConnectivityError) rethrow;
+      if (!e.isConnectivityError && !e.isTransient) rethrow;
 
       return await _servedFromCache(path, query, marker, e);
     } catch (e) {
@@ -530,7 +545,7 @@ class ApiClient {
     } on ApiException catch (e) {
       // The server answered and said no. Queueing a validation error or a
       // 409 would only replay the same refusal for ever.
-      if (!e.isConnectivityError) rethrow;
+      if (!e.isConnectivityError && !e.isTransient) rethrow;
 
       await _queue.enqueue(QueuedRequest(
         id: key,
@@ -595,7 +610,7 @@ class ApiClient {
       return (queued: false, uuid: item.id);
     } on ApiException catch (e) {
       // قطعی اینترنت یا نبودن مسیر روی سرور فعلی: ثبت نگه داشته می‌شود.
-      if (e.isConnectivityError || e.statusCode == 404) {
+      if (e.isConnectivityError || e.isTransient || e.statusCode == 404) {
         await _queue.enqueue(item);
         return (queued: true, uuid: item.id);
       }
@@ -657,7 +672,7 @@ class ApiClient {
           }
           continue;
         } on ApiException catch (e) {
-          if (e.isConnectivityError) break;
+          if (e.isConnectivityError || e.isTransient) break;
           if (e.statusCode != 404) {
             for (final b in batch) {
               await _queue.reject(b, e.message);
@@ -675,7 +690,7 @@ class ApiClient {
               await _queue.remove(b.id);
               sent++;
             } on ApiException catch (inner) {
-              if (inner.isConnectivityError) {
+              if (inner.isConnectivityError || inner.isTransient) {
                 stopped = true;
                 break;
               }
@@ -701,8 +716,8 @@ class ApiClient {
         await _queue.remove(item.id);
         sent++;
       } on ApiException catch (e) {
-        if (e.isConnectivityError) {
-          break; // Still offline — leave the rest queued for next time.
+        if (e.isConnectivityError || e.isTransient) {
+          break; // آفلاین یا خطای گذرا: بقیه در صف می‌مانند.
         }
 
         // The server rejected it outright (e.g. stale reference). Retrying
