@@ -6,15 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\BarghemanConnection;
 use App\Models\PowerOutageSchedule;
 use App\Support\BarghemanClient;
-use App\Support\PowerOutageSync;
 use App\Support\CurrentBakery;
+use App\Support\PowerOutageSync;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use Throwable;
 
 /**
  * مدیریت وضعیت و ساعت خاموشی برق مناطق در صفحهٔ اصلی مدیر.

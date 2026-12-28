@@ -46,8 +46,12 @@ class ApiException implements Exception {
   /// می‌تواند موفق شود؛ چنین ثبتی هرگز ردشده حساب نمی‌شود و در
   /// صف می‌ماند تا اتصال یا نشست برگردد.
   bool get isTransient =>
-      statusCode == 401 ||
-      statusCode == 403 ||
+      statusCode == 401 || statusCode == 403 || isServerTransient;
+
+  /// گذرای سمت سرور (نه نشست و دسترسی): خواندن ذخیره‌شده فقط با
+  /// این‌ها یا قطعی ارتباط از کپی قبلی جواب می‌گیرد؛ ۴۰۱ و ۴۰۳
+  /// حرف روشن سرورند و نباید زیر ارقام کهنه پنهان شوند.
+  bool get isServerTransient =>
       statusCode == 408 ||
       statusCode == 429 ||
       (statusCode != null && statusCode! >= 500);
@@ -403,9 +407,10 @@ class ApiClient {
   /// Same as [get], except the last good answer is kept and served when the
   /// server cannot be reached.
   ///
-  /// Only a connectivity failure falls back. A 403 or a validation error is
-  /// the server talking, and answering it from yesterday's copy would hide
-  /// a real problem behind stale figures.
+  /// Only a connectivity failure or a transient server failure (408, 429,
+  /// 5xx) falls back. A 401, a 403 or a validation error is the server
+  /// talking, and answering it from yesterday's copy would hide a real
+  /// problem behind stale figures.
   Future<Map<String, dynamic>> getCached(
     String path, {
     Map<String, dynamic>? query,
@@ -437,7 +442,7 @@ class ApiClient {
 
       return body;
     } on ApiException catch (e) {
-      if (!e.isConnectivityError && !e.isTransient) rethrow;
+      if (!e.isConnectivityError && !e.isServerTransient) rethrow;
 
       return await _servedFromCache(path, query, marker, e);
     } catch (e) {

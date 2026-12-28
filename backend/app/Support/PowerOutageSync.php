@@ -60,6 +60,7 @@ class PowerOutageSync
                 return ['refreshed' => false, 'needs_connection' => true, 'message' => $e->getMessage()];
             } catch (RuntimeException) {
                 $errors[] = $area->area_name;
+
                 continue;
             }
 
