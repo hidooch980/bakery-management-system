@@ -121,6 +121,8 @@ class PowerOutageOverview {
     required this.allNormalToday,
     required this.lastCheckedAtRaw,
     required this.serverNowRaw,
+    this.nextCheckAtRaw,
+    this.isStale = false,
     this.connected = false,
     this.planningHint,
     DateTime? fetchedAtLocal,
@@ -131,6 +133,8 @@ class PowerOutageOverview {
   final bool allNormalToday;
   final String? lastCheckedAtRaw;
   final String? serverNowRaw;
+  final String? nextCheckAtRaw;
+  final bool isStale;
   final bool connected;
   final String? planningHint;
   final DateTime fetchedAtLocal;
@@ -146,6 +150,8 @@ class PowerOutageOverview {
       allNormalToday: json['all_normal_today'] == true,
       lastCheckedAtRaw: json['last_checked_at']?.toString(),
       serverNowRaw: json['server_now']?.toString(),
+      nextCheckAtRaw: json['next_check_at']?.toString(),
+      isStale: json['is_stale'] == true,
       connected: (json['connection'] as Map?)?['connected'] == true,
       planningHint: json['planning_hint']?.toString(),
     );
@@ -154,6 +160,13 @@ class PowerOutageOverview {
   /// ساعت آخرین بررسی به وقت تهران (ارقام فارسی)، مثلاً «۱۳:۰۰».
   String? get lastCheckedTimeLabel {
     final hhmm = _extractIsoTime(lastCheckedAtRaw);
+    if (hhmm == null) return null;
+    return persianDigits(hhmm);
+  }
+
+  /// ساعت چک خودکار بعدی (هر ساعت سرِ ساعت) به وقت تهران.
+  String? get nextCheckTimeLabel {
+    final hhmm = _extractIsoTime(nextCheckAtRaw);
     if (hhmm == null) return null;
     return persianDigits(hhmm);
   }

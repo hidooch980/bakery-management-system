@@ -269,6 +269,17 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
                   ],
                 ],
               ),
+              if (data.connected && data.nextCheckTimeLabel != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  data.isStale
+                      ? 'دادهٔ قبلی است و چک تازه انجام نشده؛ چک خودکار بعدی ساعت ${data.nextCheckTimeLabel}'
+                      : 'چک خودکار هر ساعت؛ چک بعدی ساعت ${data.nextCheckTimeLabel}',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: data.isStale ? _kOutageAmber : muted,
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               for (var i = 0; i < data.areas.length; i++) ...[
                 if (i > 0) const SizedBox(height: 8),
@@ -743,6 +754,17 @@ class _PowerOutageDetailsSheetState extends State<PowerOutageDetailsSheet> {
                 ),
               ],
             ),
+            if (_data.connected && _data.nextCheckTimeLabel != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                _data.isStale
+                    ? 'دادهٔ قبلی در سامانه مانده و چک تازه انجام نشده است؛ چک خودکار بعدی ساعت ${_data.nextCheckTimeLabel}'
+                    : 'ساعت‌ها در سامانه ذخیره می‌شوند و هر ساعت خودکار تازه می‌شوند؛ چک بعدی ساعت ${_data.nextCheckTimeLabel}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: _data.isStale ? _kOutageAmber : muted,
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             OutlinedButton.icon(
               onPressed: _refreshing ? null : _doRefresh,

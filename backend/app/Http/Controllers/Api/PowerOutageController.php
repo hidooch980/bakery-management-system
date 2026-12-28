@@ -303,6 +303,11 @@ class PowerOutageController extends Controller
             'has_outage_today' => $hasOutageToday,
             'all_normal_today' => $allNormalToday,
             'last_checked_at' => $lastChecked?->toIso8601String(),
+            // چک خودکار هر ساعت سرِ ساعت انجام می‌شود (power-outages:refresh).
+            'next_check_at' => $nowTehran->copy()->addHour()->startOfHour()->toIso8601String(),
+            // اگر بیش از ۷۰ دقیقه از آخرین بررسی گذشته، داده کهنه است و
+            // کارت باید صادقانه همین را بگوید، نه اینکه تازه جا بزند.
+            'is_stale' => $connected && ($lastChecked === null || $lastChecked->lt($nowTehran->copy()->subMinutes(70))),
             'server_now' => $nowTehran->toIso8601String(),
             'connection' => [
                 'connected' => $connected,
