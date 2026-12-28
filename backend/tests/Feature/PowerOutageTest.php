@@ -355,6 +355,7 @@ class PowerOutageTest extends TestCase
             if (str_ends_with($url, '/api/otp/verifyCode')) {
                 $this->assertSame('09123456789', $request['mobile']);
                 $this->assertSame('12345', $request['code']);
+
                 // پاسخ واقعی ساپا: کلید Token با حرف بزرگ.
                 return Http::response(['data' => ['Token' => 'capital-token']], 200);
             }
