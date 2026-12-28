@@ -269,6 +269,17 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
                   ],
                 ],
               ),
+              if (data.connected && data.nextCheckTimeLabel != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  data.isStale
+                      ? 'دادهٔ قبلی است و چک تازه انجام نشده؛ چک خودکار بعدی ساعت ${data.nextCheckTimeLabel}'
+                      : 'چک خودکار هر ساعت؛ چک بعدی ساعت ${data.nextCheckTimeLabel}',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: data.isStale ? _kOutageAmber : muted,
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               for (var i = 0; i < data.areas.length; i++) ...[
                 if (i > 0) const SizedBox(height: 8),
@@ -743,6 +754,17 @@ class _PowerOutageDetailsSheetState extends State<PowerOutageDetailsSheet> {
                 ),
               ],
             ),
+            if (_data.connected && _data.nextCheckTimeLabel != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                _data.isStale
+                    ? 'دادهٔ قبلی در سامانه مانده و چک تازه انجام نشده است؛ چک خودکار بعدی ساعت ${_data.nextCheckTimeLabel}'
+                    : 'ساعت‌ها در سامانه ذخیره می‌شوند و هر ساعت خودکار تازه می‌شوند؛ چک بعدی ساعت ${_data.nextCheckTimeLabel}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: _data.isStale ? _kOutageAmber : muted,
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             OutlinedButton.icon(
               onPressed: _refreshing ? null : _doRefresh,
@@ -1081,7 +1103,15 @@ class _BarghemanConnectDialogState extends State<_BarghemanConnectDialog> {
     super.dispose();
   }
 
-  String get _mobile => latinDigits(_mobileCtrl.text).trim();
+  String get _mobile {
+    var digits = latinDigits(_mobileCtrl.text).replaceAll(RegExp(r'[\s\-()]'), '');
+    if (digits.startsWith('+98')) digits = '0${digits.substring(3)}';
+    if (digits.startsWith('0098')) digits = '0${digits.substring(4)}';
+    if (digits.startsWith('98') && digits.length == 12) {
+      digits = '0${digits.substring(2)}';
+    }
+    return digits;
+  }
 
   Future<void> _sendCode() async {
     if (!RegExp(r'^09\d{9}$').hasMatch(_mobile)) {
@@ -1108,7 +1138,7 @@ class _BarghemanConnectDialogState extends State<_BarghemanConnectDialog> {
   }
 
   Future<void> _verify() async {
-    final code = latinDigits(_codeCtrl.text).trim();
+    final code = latinDigits(_codeCtrl.text).replaceAll(RegExp(r'[\s\-]'), '');
     if (!RegExp(r'^\d{4,8}$').hasMatch(code)) {
       setState(() => _error = 'کد پیامکی را درست وارد کنید.');
       return;

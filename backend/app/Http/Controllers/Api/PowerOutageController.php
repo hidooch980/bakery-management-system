@@ -109,7 +109,7 @@ class PowerOutageController extends Controller
             'end_time' => $isScheduled ? $validated['end_time'] : null,
             'reason' => $isScheduled ? ($validated['reason'] ?? null) : null,
             'source' => PowerOutageSchedule::SOURCE_MANUAL, // ثبت دستی هرگز خودش را برق من جا نمی‌زند
-            'checked_at' => $validated['status'] === PowerOutageSchedule::STATUS_UNKNOWN ? null : $nowTehran->copy()->utc(),
+            'checked_at' => $validated['status'] === PowerOutageSchedule::STATUS_UNKNOWN ? null : $nowTehran->copy(),
             'updated_by' => $request->user()?->id,
         ];
 
@@ -142,6 +142,8 @@ class PowerOutageController extends Controller
     /** فرستادن کد پیامکی «برق من» به شمارهٔ مدیر برای اتصال حساب خودش. */
     public function connectSendOtp(Request $request, BarghemanClient $client): JsonResponse
     {
+        // ارقام فارسی/عربی و قالب +98 پیش از اعتبارسنجی عادی می‌شوند.
+        $request->merge(['mobile' => BarghemanClient::normalizeMobile((string) $request->input('mobile', ''))]);
         $validated = $request->validate([
             'mobile' => ['required', 'string', 'regex:/^09\d{9}$/'],
         ], [
@@ -166,6 +168,10 @@ class PowerOutageController extends Controller
      */
     public function connectVerifyOtp(Request $request, BarghemanClient $client, PowerOutageSync $sync): JsonResponse
     {
+        $request->merge([
+            'mobile' => BarghemanClient::normalizeMobile((string) $request->input('mobile', '')),
+            'code' => BarghemanClient::normalizeDigits((string) $request->input('code', '')),
+        ]);
         $validated = $request->validate([
             'mobile' => ['required', 'string', 'regex:/^09\d{9}$/'],
             'code' => ['required', 'string', 'regex:/^\d{4,8}$/'],
@@ -188,7 +194,7 @@ class PowerOutageController extends Controller
             [
                 'mobile' => $validated['mobile'],
                 'token' => $token,
-                'connected_at' => Carbon::now(self::TIMEZONE)->utc(),
+                'connected_at' => Carbon::now(self::TIMEZONE),
                 'last_error' => null,
                 'connected_by' => $request->user()?->id,
             ]
@@ -297,6 +303,11 @@ class PowerOutageController extends Controller
             'has_outage_today' => $hasOutageToday,
             'all_normal_today' => $allNormalToday,
             'last_checked_at' => $lastChecked?->toIso8601String(),
+            // چک خودکار هر ساعت سرِ ساعت انجام می‌شود (power-outages:refresh).
+            'next_check_at' => $nowTehran->copy()->addHour()->startOfHour()->toIso8601String(),
+            // اگر بیش از ۷۰ دقیقه از آخرین بررسی گذشته، داده کهنه است و
+            // کارت باید صادقانه همین را بگوید، نه اینکه تازه جا بزند.
+            'is_stale' => $connected && ($lastChecked === null || $lastChecked->lt($nowTehran->copy()->subMinutes(70))),
             'server_now' => $nowTehran->toIso8601String(),
             'connection' => [
                 'connected' => $connected,

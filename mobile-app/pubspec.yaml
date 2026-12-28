@@ -1,7 +1,7 @@
 name: bakery_app
 description: اپلیکیشن مدیریت نانوایی — ثبت خمیر، چانه، فروش و حضور و غیاب
 publish_to: 'none'
-version: 5.56.4+10607
+version: 5.56.5+10610
 
 environment:
   sdk: '>=3.5.0 <4.0.0'

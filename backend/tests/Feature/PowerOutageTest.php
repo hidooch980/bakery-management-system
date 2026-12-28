@@ -326,7 +326,11 @@ class PowerOutageTest extends TestCase
             ->assertJsonPath('data.areas.0.tomorrow.0.start_time', '10:00')
             ->assertJsonPath('data.areas.0.tomorrow.0.end_time', '12:00')
             ->assertJsonPath('data.alert.area_name', 'شهر هیدوچ')
-            ->assertJsonPath('data.alert.start_time', '14:00');
+            ->assertJsonPath('data.alert.start_time', '14:00')
+            // چک خودکار ساعتی: چک بعدی سرِ ساعت بعد و داده تازه است.
+            ->assertJsonPath('data.last_checked_at', '2026-12-27T12:30:00+03:30')
+            ->assertJsonPath('data.next_check_at', '2026-12-27T13:00:00+03:30')
+            ->assertJsonPath('data.is_stale', false);
 
         $this->assertStringContainsString('خمیر بعدی', (string) $response->json('data.planning_hint'));
 
@@ -334,6 +338,71 @@ class PowerOutageTest extends TestCase
         $connection = BarghemanConnection::withoutGlobalScope('bakery')->first();
         $this->assertSame('manager-token', $connection->token);
         $this->assertStringNotContainsString('manager-token', $response->getContent());
+    }
+
+    public function test_اتصال_با_توکن_حرف_بزرگ_و_ارقام_فارسی_کار_می‌کند(): void
+    {
+        config()->set('services.bargheman.token', null);
+        config()->set('services.bargheman.base_url', 'https://uiapi2.saapa.ir');
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+            if (str_ends_with($url, '/api/otp/sendCode')) {
+                // شماره با ارقام فارسی و قالب +98 فرستاده شده؛ سامانه باید 09 بگیرد.
+                $this->assertSame('09123456789', $request['mobile']);
+
+                return Http::response(['status' => 200], 200);
+            }
+            if (str_ends_with($url, '/api/otp/verifyCode')) {
+                $this->assertSame('09123456789', $request['mobile']);
+                $this->assertSame('12345', $request['code']);
+
+                // پاسخ واقعی ساپا: کلید Token با حرف بزرگ.
+                return Http::response(['data' => ['Token' => 'capital-token']], 200);
+            }
+
+            return Http::response(['data' => []], 200);
+        });
+
+        $this->actingAs($this->admin)
+            ->postJson('/api/v1/power-outages/connect/send-otp', ['mobile' => '+۹۸۹۱۲۳۴۵۶۷۸۹'])
+            ->assertOk();
+
+        $this->actingAs($this->admin)
+            ->postJson('/api/v1/power-outages/connect/verify-otp', [
+                'mobile' => '۰۹۱۲۳۴۵۶۷۸۹',
+                'code' => '۱۲۳۴۵',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.connection.connected', true);
+
+        $connection = BarghemanConnection::withoutGlobalScope('bakery')->first();
+        $this->assertSame('capital-token', $connection->token);
+        $this->assertSame('09123456789', $connection->mobile);
+    }
+
+    public function test_کد_اشتباه_و_نبودن_توکن_پیام_جدا_دارند(): void
+    {
+        config()->set('services.bargheman.token', null);
+        config()->set('services.bargheman.base_url', 'https://uiapi2.saapa.ir');
+
+        // اول کد اشتباه (۴۰۰)، بعد پاسخ موفق بدون توکن.
+        Http::fakeSequence()
+            ->push(['message' => 'invalid'], 400)
+            ->push(['data' => []], 200);
+        $wrong = $this->actingAs($this->admin)
+            ->postJson('/api/v1/power-outages/connect/verify-otp', [
+                'mobile' => '09123456789', 'code' => '99999',
+            ]);
+        $wrong->assertStatus(422);
+        $this->assertStringContainsString('اشتباه یا منقضی', (string) $wrong->json('errors.code.0'));
+
+        $noToken = $this->actingAs($this->admin)
+            ->postJson('/api/v1/power-outages/connect/verify-otp', [
+                'mobile' => '09123456789', 'code' => '12345',
+            ]);
+        $noToken->assertStatus(422);
+        $this->assertStringContainsString('توکن ورود برنگرداند', (string) $noToken->json('errors.code.0'));
     }
 
     public function test_توکن_منقضی_اتصال_را_قطع_و_پیام_روشن_می‌دهد(): void

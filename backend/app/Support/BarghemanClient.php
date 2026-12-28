@@ -30,7 +30,7 @@ class BarghemanClient
     /** فرستادن کد پیامکی ورود به شمارهٔ مدیر. */
     public function sendOtp(string $mobile): void
     {
-        $response = $this->post('/api/otp/sendCode', ['mobile' => $mobile]);
+        $response = $this->post('/api/otp/sendCode', ['mobile' => self::normalizeMobile($mobile)]);
         if (! $response->successful()) {
             throw new RuntimeException('فرستادن کد پیامکی «برق من» ناموفق بود؛ شماره را بررسی کنید و دوباره تلاش کنید.');
         }
@@ -43,15 +43,15 @@ class BarghemanClient
     public function verifyOtp(string $mobile, string $code): string
     {
         $response = $this->post('/api/otp/verifyCode', [
-            'mobile' => $mobile,
-            'code' => $code,
+            'mobile' => self::normalizeMobile($mobile),
+            'code' => self::normalizeDigits($code),
         ]);
         if (! $response->successful()) {
-            throw new RuntimeException('کد پیامکی «برق من» تأیید نشد؛ کد تازه بگیرید و دوباره تلاش کنید.');
+            throw new RuntimeException('کد پیامکی «برق من» تأیید نشد؛ کد اشتباه یا منقضی شده است. کد تازه بگیرید و دوباره تلاش کنید.');
         }
         $token = self::extractToken($response->json());
         if ($token === null) {
-            throw new RuntimeException('ورود به «برق من» انجام شد ولی توکنی برنگشت؛ دوباره تلاش کنید.');
+            throw new RuntimeException('کد پیامکی درست بود ولی سامانهٔ «برق من» توکن ورود برنگرداند؛ چند دقیقه بعد دوباره تلاش کنید.');
         }
 
         return $token;
@@ -130,15 +130,23 @@ class BarghemanClient
         return array_values(array_unique($windows, SORT_REGULAR));
     }
 
-    /** یافتن توکن در پاسخ ورود، هرجا که سامانه گذاشته باشدش. */
+    /**
+     * یافتن توکن در پاسخ ورود، هرجا که سامانه گذاشته باشدش.
+     *
+     * سامانهٔ ساپا توکن را با کلید `Token` (حرف بزرگ) برمی‌گرداند؛
+     * مقایسهٔ کلیدها بدون حساسیت به بزرگی و کوچکی حروف انجام می‌شود
+     * تا `Token` و `token` و `AccessToken` همه خوانده شوند.
+     */
     public static function extractToken(mixed $json): ?string
     {
         if (! is_array($json)) {
             return null;
         }
-        foreach (['token', 'access_token', 'accessToken', 'bearer_token'] as $key) {
-            if (isset($json[$key]) && is_string($json[$key]) && trim($json[$key]) !== '') {
-                return trim($json[$key]);
+        $tokenKeys = ['token', 'access_token', 'accesstoken', 'bearer_token', 'bearertoken'];
+        foreach ($json as $key => $value) {
+            if (is_string($key) && in_array(strtolower($key), $tokenKeys, true)
+                && is_string($value) && trim($value) !== '') {
+                return trim($value);
             }
         }
         foreach ($json as $value) {
@@ -148,6 +156,34 @@ class BarghemanClient
         }
 
         return null;
+    }
+
+    /** ارقام فارسی و عربی و فاصله و خط تیره را به ارقام لاتین تمیز تبدیل می‌کند. */
+    public static function normalizeDigits(string $value): string
+    {
+        $latin = strtr(trim($value), [
+            '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4',
+            '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
+            '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4',
+            '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
+        ]);
+
+        return (string) preg_replace('/[\s\-()]+/u', '', $latin);
+    }
+
+    /** شمارهٔ موبایل را به قالب 09xxxxxxxxx درمی‌آورد (+98 و 0098 و 98 پذیرفته می‌شوند). */
+    public static function normalizeMobile(string $mobile): string
+    {
+        $digits = self::normalizeDigits($mobile);
+        if (str_starts_with($digits, '+98')) {
+            $digits = '0'.substr($digits, 3);
+        } elseif (str_starts_with($digits, '0098')) {
+            $digits = '0'.substr($digits, 4);
+        } elseif (str_starts_with($digits, '98') && strlen($digits) === 12) {
+            $digits = '0'.substr($digits, 2);
+        }
+
+        return $digits;
     }
 
     private function post(string $path, array $payload, ?string $token = null)
