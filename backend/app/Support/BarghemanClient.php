@@ -4,6 +4,7 @@ namespace App\Support;
 
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
 
@@ -108,7 +109,17 @@ class BarghemanClient
             throw new BarghemanAreaException(self::apiErrorMessage($response->json(), $response->status()));
         }
 
-        return self::extractBillIds($response->json());
+        $billIds = self::extractBillIds($response->json());
+        if ($billIds === []) {
+            // فقط شکل پاسخ ثبت می‌شود، نه مقدارها؛ تا اگر سامانه قالب
+            // تازه‌ای داد، از روی کلیدها بشود شناختش، بی‌آنکه دادهٔ
+            // شخصی یا توکن وارد لاگ شود.
+            Log::info('bargheman.getbills.no_bill_id_recognized', [
+                'shape' => self::responseShape($response->json()),
+            ]);
+        }
+
+        return $billIds;
     }
 
     /** افزودن یک شناسهٔ قبض به حساب مدیر (AddBill). */
@@ -137,8 +148,14 @@ class BarghemanClient
     }
 
     /**
-     * یافتن شناسهٔ قبض‌ها در پاسخ GetBills، هرجا که سامانه گذاشته
-     * باشدشان (bill_id و BillId و مانند آن، در هر عمقی).
+     * یافتن شناسهٔ قبض‌ها در پاسخ GetBills، هرجا و با هر قالبی که
+     * سامانه گذاشته باشدشان.
+     *
+     * سامانه ممکن است شناسه را با کلیدی جز bill_id (مثل id یا code
+     * یا ebillId)، به‌صورت عدد، با ارقام فارسی/عربی، با صفر اول، یا
+     * چسبیده و تقسیم‌شده در یک رشته برگرداند؛ برای همین همهٔ مقدارهای
+     * پاسخ در هر عمقی اسکن می‌شوند و هر توالی ۱۳ رقمی شناسهٔ قبض
+     * حساب می‌شود، نه فقط مقدار چند کلید مشخص.
      *
      * @return array<int, string>
      */
@@ -146,27 +163,81 @@ class BarghemanClient
     {
         $found = [];
         $walk = function (mixed $node) use (&$walk, &$found): void {
-            if (! is_array($node)) {
+            if (is_array($node)) {
+                foreach ($node as $value) {
+                    $walk($value);
+                }
+
                 return;
             }
-            foreach ($node as $key => $value) {
-                if (is_string($key)
-                    && in_array(strtolower(str_replace(['_', '-'], '', $key)), ['billid', 'billnumber', 'subscriptionid'], true)
-                    && (is_string($value) || is_int($value))) {
-                    $billId = self::normalizeBillId((string) $value);
-                    // کلید عددی در PHP به int تبدیل می‌شود؛ فهرست رشته‌ای نگه می‌داریم.
-                    if ($billId !== null && ! in_array($billId, $found, true)) {
-                        $found[] = $billId;
-                    }
-                }
-                if (is_array($value)) {
-                    $walk($value);
+            if (! is_string($node) && ! is_int($node) && ! is_float($node)) {
+                return;
+            }
+            foreach (self::billIdsInValue((string) $node) as $billId) {
+                if (! in_array($billId, $found, true)) {
+                    $found[] = $billId;
                 }
             }
         };
         $walk($json);
 
         return $found;
+    }
+
+    /**
+     * شناسه‌های قبض نهفته در یک مقدار: ارقام فارسی/عربی لاتین
+     * می‌شوند، جداکننده‌های میان رقم‌ها برداشته می‌شوند و هر توالی
+     * ۱۳ رقمی (با صفر اولِ اضافه هم) برداشته می‌شود.
+     *
+     * @return array<int, string>
+     */
+    private static function billIdsInValue(string $value): array
+    {
+        $latin = strtr($value, [
+            '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4',
+            '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
+            '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4',
+            '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
+        ]);
+        // جداکنندهٔ میان رقم‌ها (فاصله، خط تیره، اسلش) شناسهٔ
+        // تقسیم‌شده را یکی می‌کند، بی‌آنکه رقم‌های دو عدد جدا به هم بچسبند.
+        $joined = (string) preg_replace('/(?<=\d)[\s\-_\/]+(?=\d)/', '', $latin);
+
+        $ids = [];
+        if (preg_match_all('/(?<!\d)0*(\d{13})(?!\d)/', $joined, $matches)) {
+            foreach ($matches[1] as $digits) {
+                $ids[] = $digits;
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * شکل پاسخ برای تشخیص امن: فقط کلیدها و نوع مقدارها، هرگز خود
+     * مقدارها؛ توکن و دادهٔ شخصی وارد لاگ نمی‌شود.
+     *
+     * @return array<int, string>
+     */
+    public static function responseShape(mixed $json, string $prefix = '', int $depth = 0): array
+    {
+        if (! is_array($json) || $depth > 4) {
+            return [$prefix.':'.get_debug_type($json)];
+        }
+        $shape = [];
+        foreach ($json as $key => $value) {
+            $path = $prefix === '' ? (string) $key : $prefix.'.'.$key;
+            if (is_array($value)) {
+                $shape = [...$shape, ...self::responseShape($value, $path, $depth + 1)];
+            } else {
+                $shape[] = $path.':'.get_debug_type($value);
+            }
+            if (count($shape) >= 60) {
+                break;
+            }
+        }
+
+        return array_slice(array_unique($shape), 0, 60);
     }
 
     /** پیام خطای خود سامانه، اگر در پاسخ باشد؛ وگرنه پیام روشن فارسی با کد وضعیت. */
