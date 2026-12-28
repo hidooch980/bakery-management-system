@@ -60,6 +60,7 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
       _load();
     } else {
       _syncTicker();
+      _autoRefreshIfStale();
     }
   }
 
@@ -92,6 +93,9 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
         _failed = false;
       });
       _syncTicker();
+      // به‌روزرسانی کاملاً خودکار: دادهٔ کهنه‌تر از یک ساعت با بازشدن
+      // اپ خودش تازه می‌شود؛ مدیر دکمه‌ای نمی‌زند.
+      _autoRefreshIfStale();
     } catch (_) {
       // خطا یا قطعی اینترنت هرگز نباید خانهٔ مدیر را مسدود یا خراب کند.
       if (!mounted) return;
@@ -99,6 +103,18 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
         _failed = true;
       });
     }
+  }
+
+  bool _autoRefreshStarted = false;
+
+  void _autoRefreshIfStale() {
+    final data = _data;
+    if (_autoRefreshStarted || data == null) return;
+    if (!data.connected || !data.isStale) return;
+    _autoRefreshStarted = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _handleRefresh();
+    });
   }
 
   void _syncTicker() {
@@ -201,7 +217,7 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
       return const SizedBox.shrink();
     }
 
-    if (data.hasOutageToday) {
+    if (data.hasOutageToday || data.areas.any((a) => a.syncError != null)) {
       return _buildAlertCard(context, data);
     }
     if (data.allNormalToday) {
@@ -344,6 +360,45 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
               ),
             ),
           ],
+        ],
+      );
+    }
+
+    if (area.syncError != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                area.areaName,
+                style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'به‌روز نشد',
+                  style: TextStyle(
+                    color: _kOutageAmber,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Container(
+                width: 8,
+                height: 8,
+                decoration: const BoxDecoration(
+                  color: _kOutageAmber,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            persianDigits(area.syncError!),
+            style: theme.textTheme.labelSmall?.copyWith(color: _kOutageAmber),
+          ),
         ],
       );
     }
@@ -627,6 +682,38 @@ class _PowerOutageDetailsSheetState extends State<PowerOutageDetailsSheet> {
     }
   }
 
+  Future<void> _retryArea(PowerOutageArea area) async {
+    final api = widget.api;
+    if (api == null) return;
+    setState(() {
+      _busyAreaKey = area.areaKey;
+      _bannerMessage = null;
+    });
+    try {
+      final result = await api.refreshPowerOutageArea(area.areaKey);
+      if (!mounted) return;
+      setState(() {
+        _data = result.overview;
+        _bannerMessage = result.message;
+        _bannerIsError = !result.refreshed;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _bannerMessage = e.message;
+        _bannerIsError = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _bannerMessage = 'ارتباط با سرور برقرار نشد.';
+        _bannerIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _busyAreaKey = null);
+    }
+  }
+
   Future<void> _markNormal(PowerOutageArea area) async {
     setState(() {
       _busyAreaKey = area.areaKey;
@@ -827,6 +914,7 @@ class _PowerOutageDetailsSheetState extends State<PowerOutageDetailsSheet> {
                 busy: _busyAreaKey == area.areaKey,
                 onMarkNormal: () => _markNormal(area),
                 onSchedule: () => _openScheduleDialog(area),
+                onRetry: () => _retryArea(area),
               ),
               const SizedBox(height: 10),
             ],
@@ -844,6 +932,7 @@ class _AreaDetailTile extends StatelessWidget {
     required this.busy,
     required this.onMarkNormal,
     required this.onSchedule,
+    required this.onRetry,
   });
 
   final PowerOutageArea area;
@@ -851,6 +940,7 @@ class _AreaDetailTile extends StatelessWidget {
   final bool busy;
   final VoidCallback onMarkNormal;
   final VoidCallback onSchedule;
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -858,14 +948,18 @@ class _AreaDetailTile extends StatelessWidget {
     final muted = theme.colorScheme.onSurfaceVariant;
     final countdown = area.countdownLabel(nowMinutes);
 
-    final statusText = area.isToday
+    final statusText = area.syncError != null
+        ? 'به‌روز نشد'
+        : area.isToday
         ? '${area.timeRangeLabel ?? ''}${countdown != null ? ' • $countdown' : ''}'
         : area.status == 'normal'
             ? 'بدون خاموشی امروز'
             : 'هنوز بررسی نشده';
 
-    final statusColor = area.isToday
+    final statusColor = area.syncError != null
         ? _kOutageAmber
+        : area.isToday
+            ? _kOutageAmber
         : area.status == 'normal'
             ? _kOutageGreen
             : muted;
@@ -902,6 +996,22 @@ class _AreaDetailTile extends StatelessWidget {
                 fontWeight: FontWeight.w700,
               ),
             ),
+            if (area.syncError != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                persianDigits(area.syncError!),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: _kOutageAmber,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: busy ? null : onRetry,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('تلاش دوبارهٔ همین منطقه'),
+              ),
+            ],
             if (area.tomorrow.isNotEmpty) ...[
               const SizedBox(height: 4),
               Text(

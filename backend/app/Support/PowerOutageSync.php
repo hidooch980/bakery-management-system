@@ -24,7 +24,7 @@ class PowerOutageSync
     /**
      * @return array{refreshed: bool, message: string, needs_connection: bool}
      */
-    public function refreshBakery(int $bakeryId, ?int $userId = null): array
+    public function refreshBakery(int $bakeryId, ?int $userId = null, ?string $onlyAreaKey = null): array
     {
         $connection = BarghemanConnection::withoutGlobalScope('bakery')
             ->where('bakery_id', $bakeryId)->first();
@@ -39,26 +39,101 @@ class PowerOutageSync
         }
 
         $areas = $this->ensureDefaults($bakeryId);
+        if ($onlyAreaKey !== null) {
+            $areas = $areas->where('area_key', $onlyAreaKey)->values();
+        }
         $now = Carbon::now(self::TIMEZONE);
         $today = $now->copy()->startOfDay();
         $tomorrow = $today->copy()->addDay();
+
+        // بودن هر قبض در حساب مدیر بررسی می‌شود؛ قبضِ نیست، اول با
+        // AddBill افزوده می‌شود. اگر باز هم در حساب نبود، دلیل دقیق
+        // روی کارت همان منطقه می‌نشیند و منطقهٔ دیگر به‌روز می‌شود.
+        $accountBillIds = null;
+        try {
+            $accountBillIds = $this->client->accountBillIds($token);
+            if ($accountBillIds === []) {
+                // پاسخ GetBills خوانا نبود یا حسابی خالی است؛ استعلام
+                // مستقیم را سد نمی‌کنیم و خطای هر منطقه جدا ثبت می‌شود.
+                $accountBillIds = null;
+            }
+        } catch (BarghemanAuthExpired $e) {
+            if ($connection !== null) {
+                $connection->update(['token' => null, 'last_error' => $e->getMessage()]);
+            }
+
+            return ['refreshed' => false, 'needs_connection' => true, 'message' => $e->getMessage()];
+        } catch (RuntimeException) {
+            // GetBills شکست خورد؛ استعلام مستقیم هنوز ممکن است کار کند.
+            $accountBillIds = null;
+        }
 
         $updated = 0;
         $errors = [];
 
         foreach ($areas as $area) {
-            if (! $area->bill_id) {
+            $billId = BarghemanClient::normalizeBillId($area->bill_id);
+            if ($billId === null) {
+                $message = 'شناسهٔ قبض '.$area->area_name.' معتبر نیست (باید ۱۳ رقم باشد)؛ شناسهٔ درست را از روی قبض وارد کنید.';
+                $area->update(['last_error' => $message, 'last_attempt_at' => $now->copy(), 'bill_in_account' => null]);
+                $errors[] = $area->area_name;
+
                 continue;
             }
+            if ($area->bill_id !== $billId) {
+                $area->update(['bill_id' => $billId]);
+            }
+
+            if ($accountBillIds !== null && ! in_array($billId, $accountBillIds, true)) {
+                try {
+                    $this->client->addBillToAccount($token, $billId);
+                    $rechecked = $this->client->accountBillIds($token);
+                    if ($rechecked !== []) {
+                        $accountBillIds = $rechecked;
+                    }
+                    if ($accountBillIds === []) {
+                        // پاسخ GetBills خوانا نبود یا حسابی خالی است؛ استعلام
+                        // مستقیم را سد نمی‌کنیم و خطای هر منطقه جدا ثبت می‌شود.
+                        $accountBillIds = null;
+                    }
+                } catch (BarghemanAuthExpired $e) {
+                    if ($connection !== null) {
+                        $connection->update(['token' => null, 'last_error' => $e->getMessage()]);
+                    }
+
+                    return ['refreshed' => false, 'needs_connection' => true, 'message' => $e->getMessage()];
+                } catch (RuntimeException) {
+                    // افزودن خودکار نشد؛ پایین با بررسی دوباره معلوم می‌شود.
+                }
+                if (! in_array($billId, $accountBillIds ?? [], true)) {
+                    $message = 'شناسهٔ قبض '.$area->area_name.' در حساب «برق من» شما نیست و خودکار هم اضافه نشد؛ در اپ «برق من» این شناسهٔ قبض را به اشتراک‌هایتان اضافه کنید، بعد اینجا «تلاش دوباره» را بزنید.';
+                    $area->update(['last_error' => $message, 'last_attempt_at' => $now->copy(), 'bill_in_account' => false]);
+                    $errors[] = $area->area_name;
+
+                    continue;
+                }
+            }
+
             try {
-                $windows = $this->client->plannedBlackouts($token, $area->bill_id, $today, $tomorrow);
+                // خطای گذرای سامانه یک بار خودکار دوباره تلاش می‌شود؛
+                // مدیر نباید برای خطای موقت دکمه بزند.
+                try {
+                    $windows = $this->client->plannedBlackouts($token, $billId, $today, $tomorrow);
+                } catch (BarghemanAuthExpired $e) {
+                    throw $e;
+                } catch (RuntimeException) {
+                    $windows = $this->client->plannedBlackouts($token, $billId, $today, $tomorrow);
+                }
             } catch (BarghemanAuthExpired $e) {
+                $area->update(['last_error' => $e->getMessage(), 'last_attempt_at' => $now->copy()]);
                 if ($connection !== null) {
                     $connection->update(['token' => null, 'last_error' => $e->getMessage()]);
                 }
 
                 return ['refreshed' => false, 'needs_connection' => true, 'message' => $e->getMessage()];
-            } catch (RuntimeException) {
+            } catch (RuntimeException $e) {
+                // دلیل دقیق همین منطقه ذخیره می‌شود؛ وضعیت قبلی پاک نمی‌شود.
+                $area->update(['last_error' => $e->getMessage(), 'last_attempt_at' => $now->copy()]);
                 $errors[] = $area->area_name;
 
                 continue;
@@ -78,27 +153,31 @@ class PowerOutageSync
                 'windows' => $windows,
                 'source' => PowerOutageSchedule::SOURCE_BARGHEMAN,
                 'checked_at' => $now->copy(),
+                'last_error' => null,
+                'last_attempt_at' => $now->copy(),
+                'bill_in_account' => $accountBillIds === null ? $area->bill_in_account : true,
                 'updated_by' => $userId,
             ]);
             $updated++;
         }
 
         if ($updated === 0) {
+            $firstError = $areas->first()?->fresh()?->last_error;
             if ($connection !== null) {
-                $connection->update(['last_error' => 'ارتباط با سامانهٔ «برق من» برقرار نشد.']);
+                $connection->update(['last_error' => $firstError ?: 'ارتباط با سامانهٔ «برق من» برقرار نشد.']);
             }
 
             return [
                 'refreshed' => false,
                 'needs_connection' => false,
-                'message' => 'ارتباط با سامانهٔ «برق من» برقرار نشد؛ وضعیت قبلی دست نخورده ماند و می‌توانید دستی ثبت کنید.',
+                'message' => $firstError ?: 'ارتباط با سامانهٔ «برق من» برقرار نشد؛ وضعیت قبلی دست نخورده ماند و می‌توانید دستی ثبت کنید.',
             ];
         }
 
         if ($connection !== null) {
             $connection->update([
                 'last_success_at' => $now->copy(),
-                'last_error' => $errors === [] ? null : 'استعلام '.implode(' و ', $errors).' ناموفق بود.',
+                'last_error' => $errors === [] ? null : 'استعلام '.implode(' و ', $errors).' ناموفق بود؛ دلیل روی کارت همان منطقه نوشته شده است.',
             ]);
         }
 
@@ -107,7 +186,7 @@ class PowerOutageSync
             'needs_connection' => false,
             'message' => $errors === []
                 ? 'ساعت خاموشی امروز و فردا از سامانهٔ «برق من» به‌روزرسانی شد.'
-                : 'ساعت برخی مناطق به‌روزرسانی شد، اما استعلام '.implode(' و ', $errors).' ناموفق بود.',
+                : 'ساعت برخی مناطق به‌روزرسانی شد، اما '.implode(' و ', $errors).' به‌روز نشد؛ دلیل روی کارت همان منطقه نوشته شده است.',
         ];
     }
 

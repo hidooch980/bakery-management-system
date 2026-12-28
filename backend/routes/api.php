@@ -433,6 +433,7 @@ Route::prefix('v1')->group(function () {
             Route::middleware('role:admin')->group(function () {
                 Route::put('/power-outages/{areaKey}', [PowerOutageController::class, 'update']);
                 Route::post('/power-outages/refresh', [PowerOutageController::class, 'refresh']);
+                Route::post('/power-outages/{areaKey}/refresh', [PowerOutageController::class, 'refreshArea']);
                 Route::post('/power-outages/connect/send-otp', [PowerOutageController::class, 'connectSendOtp']);
                 Route::post('/power-outages/connect/verify-otp', [PowerOutageController::class, 'connectVerifyOtp']);
                 Route::post('/power-outages/disconnect', [PowerOutageController::class, 'disconnect']);

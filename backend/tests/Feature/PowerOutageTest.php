@@ -295,6 +295,11 @@ class PowerOutageTest extends TestCase
             if (str_ends_with($url, '/api/otp/verifyCode')) {
                 return Http::response(['data' => ['token' => 'manager-token']], 200);
             }
+            if (str_ends_with($url, '/api/ebills/GetBills')) {
+                return Http::response(['data' => [
+                    ['bill_id' => '7077112309126'], ['bill_id' => '7112797409128'],
+                ]], 200);
+            }
             // استعلام خاموشی: تاریخ‌ها باید شمسی باشند.
             $this->assertSame('1405/10/06', $request['from_date']);
             $this->assertSame('1405/10/07', $request['to_date']);
@@ -443,5 +448,109 @@ class PowerOutageTest extends TestCase
             ->assertJsonPath('refreshed', false)
             ->assertJsonPath('data.areas.0.status', 'scheduled')
             ->assertJsonPath('data.areas.0.start_time', '14:00');
+    }
+
+    public function test_سیب_در_حساب_نیست_دلیل_روی_کارت_سیب_می‌نشیند_و_هیدوچ_به‌روز_می‌شود(): void
+    {
+        config()->set('services.bargheman.token', 'test-token');
+        config()->set('services.bargheman.base_url', 'https://uiapi2.saapa.ir');
+        Http::fake(function ($request) {
+            $url = $request->url();
+            if (str_ends_with($url, '/api/ebills/GetBills')) {
+                // فقط قبض هیدوچ در حساب مدیر است.
+                return Http::response(['data' => [['bill_id' => '7077112309126']]], 200);
+            }
+            if (str_ends_with($url, '/api/ebills/AddBill')) {
+                return Http::response(['message' => 'not allowed'], 400);
+            }
+            $this->assertSame('7077112309126', $request['bill_id']);
+
+            return Http::response(['data' => [
+                ['outage_date' => '1405/10/06', 'outage_start_time' => '14:00', 'outage_stop_time' => '16:00'],
+            ]], 200);
+        });
+
+        $response = $this->actingAs($this->admin)->postJson('/api/v1/power-outages/refresh');
+        $response->assertOk()
+            ->assertJsonPath('refreshed', true)
+            ->assertJsonPath('data.areas.0.status', 'scheduled')
+            ->assertJsonPath('data.areas.0.sync_error', null)
+            ->assertJsonPath('data.areas.0.bill_in_account', true)
+            ->assertJsonPath('data.areas.1.area_key', 'sib')
+            ->assertJsonPath('data.areas.1.bill_in_account', false);
+        $this->assertStringContainsString('در حساب «برق من» شما نیست', (string) $response->json('data.areas.1.sync_error'));
+        $this->assertStringContainsString('شهر سیب', (string) $response->json('message'));
+    }
+
+    public function test_قبض_سیب_خودکار_به_حساب_اضافه_و_به‌روز_می‌شود(): void
+    {
+        config()->set('services.bargheman.token', 'test-token');
+        $added = false;
+        Http::fake(function ($request) use (&$added) {
+            $url = $request->url();
+            if (str_ends_with($url, '/api/ebills/GetBills')) {
+                $bills = [['bill_id' => '7077112309126']];
+                if ($added) {
+                    $bills[] = ['BillId' => '7112797409128'];
+                }
+
+                return Http::response(['data' => $bills], 200);
+            }
+            if (str_ends_with($url, '/api/ebills/AddBill')) {
+                $this->assertSame('7112797409128', $request['bill_id']);
+                $added = true;
+
+                return Http::response(['status' => 200], 200);
+            }
+            if (($request['bill_id'] ?? null) === '7112797409128') {
+                return Http::response(['data' => [
+                    ['outage_date' => '1405/10/06', 'outage_start_time' => '09:00', 'outage_stop_time' => '11:00'],
+                ]], 200);
+            }
+
+            return Http::response(['data' => []], 200);
+        });
+
+        $this->actingAs($this->admin)->postJson('/api/v1/power-outages/refresh')
+            ->assertOk()
+            ->assertJsonPath('data.areas.1.status', 'scheduled')
+            ->assertJsonPath('data.areas.1.start_time', '09:00')
+            ->assertJsonPath('data.areas.1.sync_error', null)
+            ->assertJsonPath('data.areas.1.bill_in_account', true);
+    }
+
+    public function test_خطای_سامانه_برای_سیب_دلیل_دقیق_دارد_و_تلاش_دوباره_فقط_سیب_است(): void
+    {
+        config()->set('services.bargheman.token', 'test-token');
+        $sibCalls = 0;
+        Http::fake(function ($request) use (&$sibCalls) {
+            $url = $request->url();
+            if (str_ends_with($url, '/api/ebills/GetBills')) {
+                return Http::response(['data' => [
+                    ['bill_id' => '7077112309126'], ['bill_id' => '7112797409128'],
+                ]], 200);
+            }
+            if (($request['bill_id'] ?? null) === '7112797409128') {
+                $sibCalls++;
+                // تلاش خودکار دوم هم شکست می‌خورد تا خطا روی کارت بنشیند.
+                if ($sibCalls <= 2) {
+                    return Http::response(['message' => 'اشتراک یافت نشد'], 400);
+                }
+
+                return Http::response(['data' => []], 200);
+            }
+
+            return Http::response(['data' => []], 200);
+        });
+
+        $first = $this->actingAs($this->admin)->postJson('/api/v1/power-outages/refresh');
+        $first->assertOk()->assertJsonPath('data.areas.0.status', 'normal');
+        $this->assertStringContainsString('اشتراک یافت نشد', (string) $first->json('data.areas.1.sync_error'));
+
+        $retry = $this->actingAs($this->admin)->postJson('/api/v1/power-outages/sib/refresh');
+        $retry->assertOk()
+            ->assertJsonPath('refreshed', true)
+            ->assertJsonPath('data.areas.1.status', 'normal')
+            ->assertJsonPath('data.areas.1.sync_error', null);
     }
 }
