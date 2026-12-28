@@ -311,7 +311,6 @@ class PowerOutageController extends Controller
             $allNormalToday = false;
         }
 
-
         $connection = BarghemanConnection::withoutGlobalScope('bakery')
             ->where('bakery_id', $bakeryId)->first();
         $connected = ($connection !== null && $connection->isConnected())
