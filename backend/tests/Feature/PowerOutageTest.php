@@ -384,7 +384,10 @@ class PowerOutageTest extends TestCase
         config()->set('services.bargheman.token', null);
         config()->set('services.bargheman.base_url', 'https://uiapi2.saapa.ir');
 
-        Http::fake(fn () => Http::response(['message' => 'invalid'], 400));
+        // اول کد اشتباه (۴۰۰)، بعد پاسخ موفق بدون توکن.
+        Http::fakeSequence()
+            ->push(['message' => 'invalid'], 400)
+            ->push(['data' => []], 200);
         $wrong = $this->actingAs($this->admin)
             ->postJson('/api/v1/power-outages/connect/verify-otp', [
                 'mobile' => '09123456789', 'code' => '99999',
@@ -392,7 +395,6 @@ class PowerOutageTest extends TestCase
         $wrong->assertStatus(422);
         $this->assertStringContainsString('اشتباه یا منقضی', (string) $wrong->json('errors.code.0'));
 
-        Http::fake(fn () => Http::response(['data' => []], 200));
         $noToken = $this->actingAs($this->admin)
             ->postJson('/api/v1/power-outages/connect/verify-otp', [
                 'mobile' => '09123456789', 'code' => '12345',
