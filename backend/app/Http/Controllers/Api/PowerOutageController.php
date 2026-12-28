@@ -313,7 +313,6 @@ class PowerOutageController extends Controller
 
         $areas = $this->collapseSibAreas($areas);
 
-
         $connection = BarghemanConnection::withoutGlobalScope('bakery')
             ->where('bakery_id', $bakeryId)->first();
         $connected = ($connection !== null && $connection->isConnected())
