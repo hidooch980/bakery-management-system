@@ -6,6 +6,7 @@ use App\Models\Bakery;
 use App\Models\BarghemanConnection;
 use App\Models\PowerOutageSchedule;
 use App\Models\User;
+use App\Support\BarghemanClient;
 use Carbon\Carbon;
 use Database\Seeders\BakerySeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -639,5 +640,53 @@ class PowerOutageTest extends TestCase
         $response->assertOk()->assertJsonPath('data.areas.0.status', 'normal');
         $this->assertNotSame('normal', $response->json('data.areas.1.status'));
         $this->assertStringContainsString('اشتراک یافت نشد', (string) $response->json('data.areas.1.sync_error'));
+    }
+
+    public function test_شناسه_قبض_با_هر_کلید_و_قالبی_در_فهرست_حساب_شناخته_می‌شود(): void
+    {
+        $shapes = [
+            // کلید ناشناخته و مقدار عددی
+            ['data' => [['id' => 7112797409128]]],
+            // ارقام فارسی زیر کلید code
+            ['data' => [['code' => '۷۱۱۲۷۹۷۴۰۹۱۲۸']]],
+            // صفر اول اضافه
+            ['data' => [['ebillId' => '07112797409128']]],
+            // چسبیده در رشته و تقسیم‌شده با جداکننده
+            ['data' => [['title' => 'قبض 7112-7974-09128 سیب']]],
+            // تو در تو با کلید billCode
+            ['result' => ['bills' => [['billCode' => '7112797409128']]]],
+        ];
+        foreach ($shapes as $shape) {
+            $this->assertContains('7112797409128', BarghemanClient::extractBillIds($shape));
+        }
+        // عدد بلندتر از شناسه یا شمارهٔ موبایل، قبض حساب نمی‌شود.
+        $this->assertSame([], BarghemanClient::extractBillIds(['data' => [['mobile' => '09123456789', 'amount' => 123456789012345]]]));
+    }
+
+    public function test_قبض_سیب_با_کلید_ناشناخته_در_حساب_است_و_فردا_می‌آید(): void
+    {
+        config()->set('services.bargheman.token', 'test-token');
+        Http::fake(function ($request) {
+            if (str_ends_with($request->url(), '/api/ebills/GetBills')) {
+                // سامانه شناسه‌ها را با کلید id و ارقام فارسی برمی‌گرداند.
+                return Http::response(['data' => [
+                    ['id' => '۷۰۷۷۱۱۲۳۰۹۱۲۶'], ['id' => '۷۱۱۲۷۹۷۴۰۹۱۲۸'],
+                ]], 200);
+            }
+            if (($request['bill_id'] ?? null) === '7112797409128') {
+                return Http::response(['data' => [
+                    ['outage_date' => '1405/10/07', 'outage_start_time' => '09:00', 'outage_stop_time' => '11:00'],
+                ]], 200);
+            }
+
+            return Http::response(['data' => []], 200);
+        });
+
+        $this->actingAs($this->admin)->postJson('/api/v1/power-outages/refresh')
+            ->assertOk()
+            ->assertJsonPath('data.areas.1.bill_in_account', true)
+            ->assertJsonPath('data.areas.1.status', 'normal')
+            ->assertJsonPath('data.areas.1.sync_error', null)
+            ->assertJsonPath('data.areas.1.tomorrow.0.start_time', '09:00');
     }
 }
