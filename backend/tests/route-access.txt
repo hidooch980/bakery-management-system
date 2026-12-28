@@ -276,6 +276,7 @@ POST api/v1/power-outages/connect/send-otp                  admin
 POST api/v1/power-outages/connect/verify-otp                admin
 POST api/v1/power-outages/disconnect                        admin
 POST api/v1/power-outages/refresh                           admin
+POST api/v1/power-outages/{areaKey}/refresh                 admin
 POST api/v1/production-notes                                admin, chane_gir, dough_maker, seller, shater
 POST api/v1/purchases                                       admin, seller
 POST api/v1/records/{type}/{id}/delete                      admin
