@@ -25,7 +25,7 @@ class ConnectionStatus extends ChangeNotifier {
   StreamSubscription<List<ConnectivityResult>>? _subscription;
   Timer? _timer;
 
-  bool _online = true;
+  bool _online = false;
   bool _checking = false;
   bool _hasRadio = true;
 
@@ -46,6 +46,7 @@ class ConnectionStatus extends ChangeNotifier {
 
   int _justSynced = 0;
   bool _flushing = false;
+  bool _flushedOnce = false;
 
   /// The phone has some network at all. Offline with no radio is a different
   /// message to the user than offline with full signal.
@@ -136,10 +137,10 @@ class ConnectionStatus extends ChangeNotifier {
     final changed = _online != value;
     _online = value;
 
-    // Only on the edge from offline to online: the poll runs every 45
-    // seconds and flushing on each one would retry a genuinely rejected
-    // entry for ever.
-    if (changed && value) {
+    // لبهٔ آفلاین به آنلاین، و شروع سردِ آنلاین هم: صف دیروز با
+    // بازشدن اپ در سیگنال باید خودش برود، نه با لمس دستی.
+    if (value && (changed || !_flushedOnce)) {
+      _flushedOnce = true;
       unawaited(_flushQueue().then((_) {
         // After the flush, not before: the answers worth keeping are the
         // ones that include what was just sent. Warmed here because this

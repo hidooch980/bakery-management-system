@@ -3,16 +3,17 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\BarghemanConnection;
 use App\Models\PowerOutageSchedule;
+use App\Support\BarghemanClient;
 use App\Support\CurrentBakery;
+use App\Support\PowerOutageSync;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use Throwable;
 
 /**
  * مدیریت وضعیت و ساعت خاموشی برق مناطق در صفحهٔ اصلی مدیر.
@@ -107,7 +108,7 @@ class PowerOutageController extends Controller
             'start_time' => $isScheduled ? $validated['start_time'] : null,
             'end_time' => $isScheduled ? $validated['end_time'] : null,
             'reason' => $isScheduled ? ($validated['reason'] ?? null) : null,
-            'source' => $validated['source'] ?? PowerOutageSchedule::SOURCE_MANUAL,
+            'source' => PowerOutageSchedule::SOURCE_MANUAL, // ثبت دستی هرگز خودش را برق من جا نمی‌زند
             'checked_at' => $validated['status'] === PowerOutageSchedule::STATUS_UNKNOWN ? null : $nowTehran->copy()->utc(),
             'updated_by' => $request->user()?->id,
         ];
@@ -123,104 +124,99 @@ class PowerOutageController extends Controller
     }
 
     /**
-     * تلاش برای استعلام زنده از سامانه «برق من».
-     * اگر توکن تنظیم نشده باشد یا دسترسی ممکن نباشد، بدون خطای ۵۰۰ پیام روشن فارسی برمی‌گرداند.
+     * استعلام زندهٔ امروز و فردا از سامانهٔ «برق من» با حساب مدیر.
      */
-    public function refresh(Request $request): JsonResponse
+    public function refresh(Request $request, PowerOutageSync $sync): JsonResponse
     {
         $bakeryId = (int) CurrentBakery::id();
-        $areas = $this->ensureDefaults($bakeryId);
-
-        $token = trim((string) config('services.bargheman.token', ''));
-        if ($token === '') {
-            return response()->json([
-                'data' => $this->buildPayload($bakeryId),
-                'refreshed' => false,
-                'message' => 'همگام‌سازی خودکار با سامانه «برق من» نیاز به تنظیم توکن (BARGHEMAN_TOKEN) و دسترسی از اینترنت ایران دارد. فعلاً می‌توانید وضعیت و ساعت خاموشی را به‌صورت دستی ثبت کنید.',
-            ]);
-        }
-
-        $endpoint = (string) config('services.bargheman.url', 'https://uiapi.saapa.ir/api/ebills/PlannedBlackoutsReport');
-        $timeout = max(3, (int) config('services.bargheman.timeout', 15));
-        $nowTehran = Carbon::now(self::TIMEZONE);
-        $todayStr = $nowTehran->toDateString();
-
-        $updatedCount = 0;
-        $errors = [];
-
-        foreach ($areas as $area) {
-            if (! $area->bill_id) {
-                continue;
-            }
-
-            try {
-                $response = Http::timeout($timeout)
-                    ->withHeaders([
-                        'Authorization' => 'Bearer '.$token,
-                        'Accept' => 'application/json',
-                    ])
-                    ->post($endpoint, [
-                        'bill_id' => $area->bill_id,
-                        'from_date' => $todayStr,
-                        'to_date' => $todayStr,
-                    ]);
-
-                if (! $response->successful()) {
-                    $errors[] = $area->area_name;
-
-                    continue;
-                }
-
-                $json = $response->json();
-                $items = $this->extractBlackoutItems($json);
-                $matched = $this->pickFirstValidBlackout($items);
-
-                if ($matched !== null) {
-                    $area->update([
-                        'status' => PowerOutageSchedule::STATUS_SCHEDULED,
-                        'outage_date' => $todayStr,
-                        'start_time' => $matched['start_time'],
-                        'end_time' => $matched['end_time'],
-                        'reason' => $matched['reason'],
-                        'source' => PowerOutageSchedule::SOURCE_BARGHEMAN,
-                        'checked_at' => $nowTehran->copy()->utc(),
-                        'updated_by' => $request->user()?->id,
-                    ]);
-                } else {
-                    $area->update([
-                        'status' => PowerOutageSchedule::STATUS_NORMAL,
-                        'outage_date' => null,
-                        'start_time' => null,
-                        'end_time' => null,
-                        'reason' => null,
-                        'source' => PowerOutageSchedule::SOURCE_BARGHEMAN,
-                        'checked_at' => $nowTehran->copy()->utc(),
-                        'updated_by' => $request->user()?->id,
-                    ]);
-                }
-
-                $updatedCount++;
-            } catch (Throwable) {
-                $errors[] = $area->area_name;
-            }
-        }
-
-        if ($updatedCount === 0) {
-            return response()->json([
-                'data' => $this->buildPayload($bakeryId),
-                'refreshed' => false,
-                'message' => 'ارتباط با سامانه «برق من» برقرار نشد. می‌توانید وضعیت خاموشی را به‌صورت دستی ثبت کنید.',
-            ]);
-        }
-
-        $message = $errors === []
-            ? 'وضعیت خاموشی برق از سامانه «برق من» به‌روزرسانی شد.'
-            : 'وضعیت برخی مناطق به‌روزرسانی شد، اما استعلام '.implode(' و ', $errors).' ناموفق بود.';
+        $result = $sync->refreshBakery($bakeryId, $request->user()?->id);
 
         return response()->json([
             'data' => $this->buildPayload($bakeryId),
-            'refreshed' => true,
-            'message' => $message,
+            'refreshed' => $result['refreshed'],
+            'needs_connection' => $result['needs_connection'],
+            'message' => $result['message'],
+        ]);
+    }
+
+    /** فرستادن کد پیامکی «برق من» به شمارهٔ مدیر برای اتصال حساب خودش. */
+    public function connectSendOtp(Request $request, BarghemanClient $client): JsonResponse
+    {
+        $validated = $request->validate([
+            'mobile' => ['required', 'string', 'regex:/^09\d{9}$/'],
+        ], [
+            'mobile.required' => 'شمارهٔ موبایل مدیر الزامی است.',
+            'mobile.regex' => 'شمارهٔ موبایل باید با ۰۹ شروع شود و ۱۱ رقم باشد.',
+        ]);
+
+        try {
+            $client->sendOtp($validated['mobile']);
+        } catch (\RuntimeException $e) {
+            throw ValidationException::withMessages(['mobile' => [$e->getMessage()]]);
+        }
+
+        return response()->json([
+            'message' => 'کد پیامکی «برق من» فرستاده شد؛ کد را همین‌جا وارد کنید.',
+        ]);
+    }
+
+    /**
+     * تأیید کد پیامکی، ذخیرهٔ رمزنگاری‌شدهٔ توکن حساب مدیر و
+     * استعلام فوری ساعت‌های امروز و فردا. خود کد ذخیره نمی‌شود.
+     */
+    public function connectVerifyOtp(Request $request, BarghemanClient $client, PowerOutageSync $sync): JsonResponse
+    {
+        $validated = $request->validate([
+            'mobile' => ['required', 'string', 'regex:/^09\d{9}$/'],
+            'code' => ['required', 'string', 'regex:/^\d{4,8}$/'],
+        ], [
+            'mobile.required' => 'شمارهٔ موبایل مدیر الزامی است.',
+            'mobile.regex' => 'شمارهٔ موبایل باید با ۰۹ شروع شود و ۱۱ رقم باشد.',
+            'code.required' => 'کد پیامکی الزامی است.',
+            'code.regex' => 'کد پیامکی را درست وارد کنید.',
+        ]);
+
+        try {
+            $token = $client->verifyOtp($validated['mobile'], $validated['code']);
+        } catch (\RuntimeException $e) {
+            throw ValidationException::withMessages(['code' => [$e->getMessage()]]);
+        }
+
+        $bakeryId = (int) CurrentBakery::id();
+        BarghemanConnection::withoutGlobalScope('bakery')->updateOrCreate(
+            ['bakery_id' => $bakeryId],
+            [
+                'mobile' => $validated['mobile'],
+                'token' => $token,
+                'connected_at' => Carbon::now(self::TIMEZONE)->utc(),
+                'last_error' => null,
+                'connected_by' => $request->user()?->id,
+            ]
+        );
+
+        $result = $sync->refreshBakery($bakeryId, $request->user()?->id);
+
+        return response()->json([
+            'data' => $this->buildPayload($bakeryId),
+            'refreshed' => $result['refreshed'],
+            'needs_connection' => $result['needs_connection'],
+            'message' => $result['refreshed']
+                ? 'حساب «برق من» وصل شد و ساعت خاموشی امروز و فردا آمد.'
+                : 'حساب «برق من» وصل شد؛ '.$result['message'],
+        ]);
+    }
+
+    /** قطع اتصال حساب «برق من» و پاک‌کردن توکن ذخیره‌شده. */
+    public function disconnect(): JsonResponse
+    {
+        $bakeryId = (int) CurrentBakery::id();
+        BarghemanConnection::withoutGlobalScope('bakery')
+            ->where('bakery_id', $bakeryId)
+            ->update(['token' => null, 'connected_at' => null, 'last_error' => null]);
+
+        return response()->json([
+            'data' => $this->buildPayload($bakeryId),
+            'message' => 'اتصال «برق من» قطع شد.',
         ]);
     }
 
@@ -282,6 +278,8 @@ class PowerOutageController extends Controller
                 'source' => $row->source,
                 'checked_at' => $checkedTehran?->toIso8601String(),
                 'is_today' => $isToday,
+                'windows' => $this->upcomingWindows($row, $todayStr),
+                'tomorrow' => $this->windowsOn($row, $nowTehran->copy()->addDay()->toDateString()),
             ];
         }
 
@@ -289,12 +287,25 @@ class PowerOutageController extends Controller
             $allNormalToday = false;
         }
 
+        $connection = BarghemanConnection::withoutGlobalScope('bakery')
+            ->where('bakery_id', $bakeryId)->first();
+        $connected = ($connection !== null && $connection->isConnected())
+            || trim((string) config('services.bargheman.token', '')) !== '';
+
         return [
             'areas' => $areas,
             'has_outage_today' => $hasOutageToday,
             'all_normal_today' => $allNormalToday,
             'last_checked_at' => $lastChecked?->toIso8601String(),
             'server_now' => $nowTehran->toIso8601String(),
+            'connection' => [
+                'connected' => $connected,
+                'mobile' => $connection?->mobile,
+                'connected_at' => $connection?->connected_at?->copy()->setTimezone(self::TIMEZONE)->toIso8601String(),
+                'last_error' => $connection?->last_error,
+            ],
+            'alert' => $this->buildAlert($rows, $nowTehran),
+            'planning_hint' => $this->buildPlanningHint($rows, $nowTehran),
         ];
     }
 
@@ -326,71 +337,89 @@ class PowerOutageController extends Controller
             ->values();
     }
 
-    /**
-     * استخراج فهرست خاموشی‌ها از پاسخ‌های مختلف سامانه «برق من».
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    private function extractBlackoutItems(mixed $json): array
+    /** بازه‌های امروز و فردای یک منطقه از ستون windows. */
+    private function upcomingWindows(PowerOutageSchedule $row, string $todayStr): array
     {
-        if (! is_array($json)) {
-            return [];
-        }
+        $windows = is_array($row->windows) ? $row->windows : [];
 
-        $candidates = $json['data'] ?? $json['items'] ?? $json;
-        if (! is_array($candidates)) {
-            return [];
-        }
+        return array_values(array_filter(
+            $windows,
+            fn ($w) => is_array($w) && ($w['date'] ?? '') >= $todayStr
+        ));
+    }
 
-        return array_values(array_filter($candidates, 'is_array'));
+    /** بازه‌های یک روز مشخص؛ خالی یعنی آن روز خاموشی ثبت نشده است. */
+    private function windowsOn(PowerOutageSchedule $row, string $dateStr): array
+    {
+        return array_values(array_filter(
+            $this->upcomingWindows($row, $dateStr),
+            fn ($w) => ($w['date'] ?? '') === $dateStr
+        ));
     }
 
     /**
-     * یافتن اولین بازهٔ زمانی معتبر HH:MM در پاسخ سامانه «برق من».
-     *
-     * @param  array<int, array<string, mixed>>  $items
-     * @return array{start_time: string, end_time: string, reason: ?string}|null
+     * هشدار نزدیک‌ترین خاموشی امروز؛ اپ با آن شمارش معکوس و
+     * هشدار قبل از قطعی را نشان می‌دهد.
      */
-    private function pickFirstValidBlackout(array $items): ?array
+    private function buildAlert($rows, Carbon $nowTehran): ?array
     {
-        foreach ($items as $item) {
-            $start = $this->normalizeTime(
-                $item['outage_start_time']
-                ?? $item['start_time']
-                ?? $item['from_time']
-                ?? null
-            );
-            $end = $this->normalizeTime(
-                $item['outage_stop_time']
-                ?? $item['outage_end_time']
-                ?? $item['end_time']
-                ?? $item['to_time']
-                ?? null
-            );
+        $todayStr = $nowTehran->toDateString();
+        $nowHm = $nowTehran->format('H:i');
+        $best = null;
 
-            if ($start !== null && $end !== null && strcmp($end, $start) > 0) {
-                $reason = $item['reason_outage'] ?? $item['reason'] ?? $item['title'] ?? null;
-
-                return [
-                    'start_time' => $start,
-                    'end_time' => $end,
-                    'reason' => is_string($reason) && trim($reason) !== '' ? mb_substr(trim($reason), 0, 255) : null,
+        foreach ($rows as $row) {
+            foreach ($this->windowsOn($row, $todayStr) as $window) {
+                if ($window['end_time'] <= $nowHm) {
+                    continue;
+                }
+                $candidate = [
+                    'area_name' => $row->area_name,
+                    'start_time' => $window['start_time'],
+                    'end_time' => $window['end_time'],
+                    'ongoing' => $window['start_time'] <= $nowHm,
                 ];
+                if ($best === null || $candidate['start_time'] < $best['start_time']) {
+                    $best = $candidate;
+                }
+            }
+            // ثبت دستی امروز هم هشدار دارد، حتی اگر windows خالی باشد.
+            if ($row->status === PowerOutageSchedule::STATUS_SCHEDULED
+                && $row->outage_date?->toDateString() === $todayStr
+                && $row->start_time !== null && $row->end_time !== null
+                && $row->end_time > $nowHm) {
+                $candidate = [
+                    'area_name' => $row->area_name,
+                    'start_time' => $row->start_time,
+                    'end_time' => $row->end_time,
+                    'ongoing' => $row->start_time <= $nowHm,
+                ];
+                if ($best === null || $candidate['start_time'] < $best['start_time']) {
+                    $best = $candidate;
+                }
             }
         }
 
-        return null;
+        return $best;
     }
 
-    private function normalizeTime(mixed $value): ?string
+    /** پیشنهاد برنامهٔ خمیر و پخت بر اساس نزدیک‌ترین خاموشی. */
+    private function buildPlanningHint($rows, Carbon $nowTehran): ?string
     {
-        if (! is_string($value)) {
-            return null;
+        $alert = $this->buildAlert($rows, $nowTehran);
+        if ($alert !== null) {
+            return $alert['ongoing']
+                ? 'برق '.$alert['area_name'].' تا ساعت '.$alert['end_time'].' خاموش است؛ خمیر بعدی را بعد از وصل‌شدن برق بزنید.'
+                : 'خاموشی '.$alert['area_name'].' ساعت '.$alert['start_time'].' تا '.$alert['end_time'].' است؛ پخت را پیش از آن تمام کنید و خمیر بعدی را بعد از ساعت '.$alert['end_time'].' بزنید.';
         }
 
-        $trimmed = trim($value);
-        if (preg_match('/^([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/', $trimmed, $m)) {
-            return sprintf('%02d:%02d', (int) $m[1], (int) $m[2]);
+        $tomorrowStr = $nowTehran->copy()->addDay()->toDateString();
+        foreach ($rows as $row) {
+            $tomorrow = $this->windowsOn($row, $tomorrowStr);
+            if ($tomorrow !== []) {
+                $w = $tomorrow[0];
+
+                return 'فردا خاموشی '.$row->area_name.' ساعت '.$w['start_time'].' تا '.$w['end_time'].' است؛ برنامهٔ خمیر فردا را با همین ساعت بچینید.';
+            }
         }
 
         return null;

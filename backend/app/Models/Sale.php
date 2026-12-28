@@ -463,7 +463,8 @@ class Sale extends Model
 
     public function bankPostingAmount(): float
     {
-        return (float) $this->amount;
+        // فروش برگشتی از جمع فروش حذف است؛ در بانک هم نباید بماند.
+        return $this->voided_at !== null ? 0.0 : (float) $this->amount;
     }
 
     public function bankPostingReason(): string

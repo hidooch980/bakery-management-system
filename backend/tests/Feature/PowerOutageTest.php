@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Bakery;
+use App\Models\BarghemanConnection;
 use App\Models\PowerOutageSchedule;
 use App\Models\User;
 use Carbon\Carbon;
@@ -240,7 +241,7 @@ class PowerOutageTest extends TestCase
     public function test_تازه‌سازی_با_توکن_پاسخ_برق_من_را_پارس_می‌کند(): void
     {
         config()->set('services.bargheman.token', 'test-token-123');
-        config()->set('services.bargheman.url', 'https://uiapi.saapa.ir/api/ebills/PlannedBlackoutsReport');
+        config()->set('services.bargheman.base_url', 'https://uiapi2.saapa.ir');
 
         Http::fake(function ($request) {
             $billId = $request['bill_id'] ?? null;
@@ -249,6 +250,7 @@ class PowerOutageTest extends TestCase
                     'status' => 200,
                     'data' => [
                         [
+                            'outage_date' => '1405/10/06',
                             'outage_start_time' => '14:00',
                             'outage_stop_time' => '16:00',
                             'reason_outage' => 'برنامه مدیریت مصرف',
@@ -278,5 +280,99 @@ class PowerOutageTest extends TestCase
             ->assertJsonPath('data.areas.1.area_key', 'sib')
             ->assertJsonPath('data.areas.1.status', 'normal')
             ->assertJsonPath('data.areas.1.source', 'bargheman');
+    }
+
+    public function test_اتصال_حساب_برق_من_با_کد_پیامکی_امروز_و_فردا_را_می‌آورد(): void
+    {
+        config()->set('services.bargheman.token', null);
+        config()->set('services.bargheman.base_url', 'https://uiapi2.saapa.ir');
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+            if (str_ends_with($url, '/api/otp/sendCode')) {
+                return Http::response(['status' => 200], 200);
+            }
+            if (str_ends_with($url, '/api/otp/verifyCode')) {
+                return Http::response(['data' => ['token' => 'manager-token']], 200);
+            }
+            // استعلام خاموشی: تاریخ‌ها باید شمسی باشند.
+            $this->assertSame('1405/10/06', $request['from_date']);
+            $this->assertSame('1405/10/07', $request['to_date']);
+            if (($request['bill_id'] ?? null) === '7077112309126') {
+                return Http::response(['data' => [
+                    ['outage_date' => '1405/10/06', 'outage_start_time' => '14:00', 'outage_stop_time' => '16:00', 'reason_outage' => 'مدیریت بار'],
+                    ['outage_date' => '1405/10/07', 'outage_start_time' => '10:00', 'outage_stop_time' => '12:00', 'reason_outage' => 'مدیریت بار'],
+                ]], 200);
+            }
+
+            return Http::response(['data' => []], 200);
+        });
+
+        $this->actingAs($this->admin)
+            ->postJson('/api/v1/power-outages/connect/send-otp', ['mobile' => '09123456789'])
+            ->assertOk();
+
+        $response = $this->actingAs($this->admin)
+            ->postJson('/api/v1/power-outages/connect/verify-otp', [
+                'mobile' => '09123456789',
+                'code' => '12345',
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('refreshed', true)
+            ->assertJsonPath('data.connection.connected', true)
+            ->assertJsonPath('data.areas.0.status', 'scheduled')
+            ->assertJsonPath('data.areas.0.start_time', '14:00')
+            ->assertJsonPath('data.areas.0.tomorrow.0.start_time', '10:00')
+            ->assertJsonPath('data.areas.0.tomorrow.0.end_time', '12:00')
+            ->assertJsonPath('data.alert.area_name', 'شهر هیدوچ')
+            ->assertJsonPath('data.alert.start_time', '14:00');
+
+        $this->assertStringContainsString('خمیر بعدی', (string) $response->json('data.planning_hint'));
+
+        // توکن رمزنگاری‌شده ذخیره شده و در خروجی دیده نمی‌شود.
+        $connection = BarghemanConnection::withoutGlobalScope('bakery')->first();
+        $this->assertSame('manager-token', $connection->token);
+        $this->assertStringNotContainsString('manager-token', $response->getContent());
+    }
+
+    public function test_توکن_منقضی_اتصال_را_قطع_و_پیام_روشن_می‌دهد(): void
+    {
+        config()->set('services.bargheman.token', null);
+        BarghemanConnection::withoutGlobalScope('bakery')->create([
+            'bakery_id' => $this->admin->bakery_id,
+            'mobile' => '09123456789',
+            'token' => 'expired-token',
+            'connected_at' => now(),
+        ]);
+        Http::fake(fn () => Http::response(['message' => 'unauthorized'], 401));
+
+        $response = $this->actingAs($this->admin)
+            ->postJson('/api/v1/power-outages/refresh');
+
+        $response->assertOk()
+            ->assertJsonPath('refreshed', false)
+            ->assertJsonPath('needs_connection', true)
+            ->assertJsonPath('data.connection.connected', false);
+        $this->assertStringContainsString('منقضی', (string) $response->json('message'));
+    }
+
+    public function test_شکست_استعلام_وضعیت_قبلی_را_پاک_نمی‌کند(): void
+    {
+        config()->set('services.bargheman.token', 'test-token');
+        $this->actingAs($this->admin)
+            ->putJson('/api/v1/power-outages/hidooch', [
+                'status' => 'scheduled', 'start_time' => '14:00', 'end_time' => '16:00',
+            ])->assertOk();
+
+        Http::fake(fn () => Http::response([], 500));
+
+        $response = $this->actingAs($this->admin)
+            ->postJson('/api/v1/power-outages/refresh');
+
+        $response->assertOk()
+            ->assertJsonPath('refreshed', false)
+            ->assertJsonPath('data.areas.0.status', 'scheduled')
+            ->assertJsonPath('data.areas.0.start_time', '14:00');
     }
 }

@@ -1,0 +1,137 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\BarghemanConnection;
+use App\Models\PowerOutageSchedule;
+use Carbon\Carbon;
+use RuntimeException;
+
+/**
+ * همگام‌سازی ساعت خاموشی همهٔ مناطق یک نانوایی با سامانهٔ «برق من».
+ *
+ * هم دکمهٔ «بررسی آنلاین» در اپ و هم زمان‌بندی ساعتی سرور از همین
+ * مسیر می‌روند تا رفتارشان یکی باشد. امروز و فردا با هم گرفته
+ * می‌شوند؛ نبودن بازه یعنی «بدون خاموشی» فقط وقتی استعلام واقعاً
+ * موفق بوده، و شکست استعلام هرگز وضعیت قبلی را پاک نمی‌کند.
+ */
+class PowerOutageSync
+{
+    private const TIMEZONE = 'Asia/Tehran';
+
+    public function __construct(private BarghemanClient $client) {}
+
+    /**
+     * @return array{refreshed: bool, message: string, needs_connection: bool}
+     */
+    public function refreshBakery(int $bakeryId, ?int $userId = null): array
+    {
+        $connection = BarghemanConnection::withoutGlobalScope('bakery')
+            ->where('bakery_id', $bakeryId)->first();
+        $token = $connection?->token ?: trim((string) config('services.bargheman.token', ''));
+
+        if (! $token) {
+            return [
+                'refreshed' => false,
+                'needs_connection' => true,
+                'message' => 'برای چک آنلاین خاموشی، مدیر یک بار حساب «برق من» خودش را با کد پیامکی وصل کند؛ بعد از آن ساعت‌ها خودکار می‌آیند.',
+            ];
+        }
+
+        $areas = $this->ensureDefaults($bakeryId);
+        $now = Carbon::now(self::TIMEZONE);
+        $today = $now->copy()->startOfDay();
+        $tomorrow = $today->copy()->addDay();
+
+        $updated = 0;
+        $errors = [];
+
+        foreach ($areas as $area) {
+            if (! $area->bill_id) {
+                continue;
+            }
+            try {
+                $windows = $this->client->plannedBlackouts($token, $area->bill_id, $today, $tomorrow);
+            } catch (BarghemanAuthExpired $e) {
+                if ($connection !== null) {
+                    $connection->update(['token' => null, 'last_error' => $e->getMessage()]);
+                }
+
+                return ['refreshed' => false, 'needs_connection' => true, 'message' => $e->getMessage()];
+            } catch (RuntimeException) {
+                $errors[] = $area->area_name;
+
+                continue;
+            }
+
+            $todayWindows = array_values(array_filter($windows, fn ($w) => $w['date'] === $today->toDateString()));
+            $first = $todayWindows[0] ?? null;
+
+            $area->update([
+                'status' => $first !== null
+                    ? PowerOutageSchedule::STATUS_SCHEDULED
+                    : PowerOutageSchedule::STATUS_NORMAL,
+                'outage_date' => $first['date'] ?? null,
+                'start_time' => $first['start_time'] ?? null,
+                'end_time' => $first['end_time'] ?? null,
+                'reason' => $first['reason'] ?? null,
+                'windows' => $windows,
+                'source' => PowerOutageSchedule::SOURCE_BARGHEMAN,
+                'checked_at' => $now->copy()->utc(),
+                'updated_by' => $userId,
+            ]);
+            $updated++;
+        }
+
+        if ($updated === 0) {
+            if ($connection !== null) {
+                $connection->update(['last_error' => 'ارتباط با سامانهٔ «برق من» برقرار نشد.']);
+            }
+
+            return [
+                'refreshed' => false,
+                'needs_connection' => false,
+                'message' => 'ارتباط با سامانهٔ «برق من» برقرار نشد؛ وضعیت قبلی دست نخورده ماند و می‌توانید دستی ثبت کنید.',
+            ];
+        }
+
+        if ($connection !== null) {
+            $connection->update([
+                'last_success_at' => $now->copy()->utc(),
+                'last_error' => $errors === [] ? null : 'استعلام '.implode(' و ', $errors).' ناموفق بود.',
+            ]);
+        }
+
+        return [
+            'refreshed' => true,
+            'needs_connection' => false,
+            'message' => $errors === []
+                ? 'ساعت خاموشی امروز و فردا از سامانهٔ «برق من» به‌روزرسانی شد.'
+                : 'ساعت برخی مناطق به‌روزرسانی شد، اما استعلام '.implode(' و ', $errors).' ناموفق بود.',
+        ];
+    }
+
+    /** ساخت دو منطقهٔ پیش‌فرض اگر هنوز ساخته نشده‌اند. */
+    public function ensureDefaults(int $bakeryId)
+    {
+        foreach (PowerOutageSchedule::DEFAULT_AREAS as $areaKey => $meta) {
+            PowerOutageSchedule::withoutGlobalScope('bakery')->firstOrCreate(
+                ['bakery_id' => $bakeryId, 'area_key' => $areaKey],
+                [
+                    'area_name' => $meta['area_name'],
+                    'bill_id' => $meta['bill_id'],
+                    'status' => PowerOutageSchedule::STATUS_UNKNOWN,
+                    'source' => PowerOutageSchedule::SOURCE_MANUAL,
+                ]
+            );
+        }
+
+        $order = array_flip(array_keys(PowerOutageSchedule::DEFAULT_AREAS));
+
+        return PowerOutageSchedule::withoutGlobalScope('bakery')
+            ->where('bakery_id', $bakeryId)
+            ->orderBy('id')->get()
+            ->sortBy(fn (PowerOutageSchedule $row) => $order[$row->area_key] ?? 999)
+            ->values();
+    }
+}

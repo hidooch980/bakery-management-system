@@ -2777,6 +2777,33 @@ class BakeryApi {
     return PowerOutageRefreshResult.fromJson(body);
   }
 
+  /// فرستادن کد پیامکی «برق من» به شمارهٔ مدیر برای اتصال حساب خودش.
+  Future<String> sendBarghemanOtp(String mobile) async {
+    final body = await _client.post('/power-outages/connect/send-otp', {
+      'mobile': mobile,
+    });
+    return (body['message'] ?? '').toString();
+  }
+
+  /// تأیید کد پیامکی و اتصال حساب «برق من»؛ ساعت‌ها همان لحظه می‌آیند.
+  Future<PowerOutageRefreshResult> verifyBarghemanOtp({
+    required String mobile,
+    required String code,
+  }) async {
+    final body = await _client.post('/power-outages/connect/verify-otp', {
+      'mobile': mobile,
+      'code': code,
+    });
+    return PowerOutageRefreshResult.fromJson(body);
+  }
+
+  /// قطع اتصال حساب «برق من».
+  Future<PowerOutageOverview> disconnectBargheman() async {
+    final body = await _client.post('/power-outages/disconnect');
+    final data = (body['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return PowerOutageOverview.fromJson(data);
+  }
+
   // --------------------------------------------------- بودجه، جستجو و ابزارهای مالی ۵٫۵۶
 
   /// دریافت وضعیت بودجهٔ ماه جاری (کل ماه و دسته‌بندی‌ها).

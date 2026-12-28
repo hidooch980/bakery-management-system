@@ -22,11 +22,19 @@ class Money
     /** One Toman is ten Rial. */
     public const RIAL_PER_TOMAN = 10;
 
-    private static ?string $cachedCurrency = null;
+    /** واحد پول هر نانوایی، با شناسه‌اش — هر کدام یک بار خوانده می‌شود. */
+    private static array $cachedCurrencies = [];
 
     public static function currency(): string
     {
-        return self::$cachedCurrency ??= Bakery::query()->value('currency') ?? self::TOMAN;
+        // واحد پول نانوایی جاری، نه اولین نانوایی جدول؛ در مغازهٔ
+        // دوم با واحد متفاوت، خواندن اولی مبلغ‌ها را ده برابر می‌کرد.
+        // به‌خاطر سپرده می‌شود، وگرنه هر مبلغِ گزارش یک کوئری می‌شد.
+        $currentId = CurrentBakery::id();
+
+        return self::$cachedCurrencies[$currentId ?? 0] ??= ($currentId !== null
+            ? Bakery::query()->whereKey($currentId)->value('currency')
+            : Bakery::query()->value('currency')) ?? self::TOMAN;
     }
 
     public static function label(?string $currency = null): string
@@ -79,6 +87,6 @@ class Money
     /** Clears the cached currency after the setting is changed. */
     public static function forgetCache(): void
     {
-        self::$cachedCurrency = null;
+        self::$cachedCurrencies = [];
     }
 }

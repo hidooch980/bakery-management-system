@@ -146,3 +146,11 @@ Schedule::command('bale:insurance-reminder')
     ->dailyAt('10:00')
     ->timezone('Asia/Tehran')
     ->withoutOverlapping();
+
+// ساعت خاموشی برق هر ساعت خودکار از «برق من» گرفته می‌شود تا کارت
+// خانهٔ مدیر و هشدار قبل از قطعی همیشه تازه باشد؛ نانواییِ وصل‌نشده
+// بی‌صدا رد می‌شود و وضعیت دستی‌اش دست نمی‌خورد.
+Schedule::command('power-outages:refresh')
+    ->hourly()
+    ->timezone('Asia/Tehran')
+    ->withoutOverlapping();

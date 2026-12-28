@@ -48,6 +48,7 @@ class PowerOutageSchedule extends Model
         'start_time',
         'end_time',
         'reason',
+        'windows',
         'source',
         'checked_at',
         'updated_by',
@@ -58,6 +59,7 @@ class PowerOutageSchedule extends Model
         return [
             'outage_date' => 'date',
             'checked_at' => 'datetime',
+            'windows' => 'array',
         ];
     }
 
