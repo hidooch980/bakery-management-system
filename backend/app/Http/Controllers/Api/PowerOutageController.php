@@ -142,6 +142,8 @@ class PowerOutageController extends Controller
     /** فرستادن کد پیامکی «برق من» به شمارهٔ مدیر برای اتصال حساب خودش. */
     public function connectSendOtp(Request $request, BarghemanClient $client): JsonResponse
     {
+        // ارقام فارسی/عربی و قالب +98 پیش از اعتبارسنجی عادی می‌شوند.
+        $request->merge(['mobile' => BarghemanClient::normalizeMobile((string) $request->input('mobile', ''))]);
         $validated = $request->validate([
             'mobile' => ['required', 'string', 'regex:/^09\d{9}$/'],
         ], [
@@ -166,6 +168,10 @@ class PowerOutageController extends Controller
      */
     public function connectVerifyOtp(Request $request, BarghemanClient $client, PowerOutageSync $sync): JsonResponse
     {
+        $request->merge([
+            'mobile' => BarghemanClient::normalizeMobile((string) $request->input('mobile', '')),
+            'code' => BarghemanClient::normalizeDigits((string) $request->input('code', '')),
+        ]);
         $validated = $request->validate([
             'mobile' => ['required', 'string', 'regex:/^09\d{9}$/'],
             'code' => ['required', 'string', 'regex:/^\d{4,8}$/'],

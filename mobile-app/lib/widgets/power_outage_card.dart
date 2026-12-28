@@ -1081,7 +1081,15 @@ class _BarghemanConnectDialogState extends State<_BarghemanConnectDialog> {
     super.dispose();
   }
 
-  String get _mobile => latinDigits(_mobileCtrl.text).trim();
+  String get _mobile {
+    var digits = latinDigits(_mobileCtrl.text).replaceAll(RegExp(r'[\s\-()]'), '');
+    if (digits.startsWith('+98')) digits = '0${digits.substring(3)}';
+    if (digits.startsWith('0098')) digits = '0${digits.substring(4)}';
+    if (digits.startsWith('98') && digits.length == 12) {
+      digits = '0${digits.substring(2)}';
+    }
+    return digits;
+  }
 
   Future<void> _sendCode() async {
     if (!RegExp(r'^09\d{9}$').hasMatch(_mobile)) {
@@ -1108,7 +1116,7 @@ class _BarghemanConnectDialogState extends State<_BarghemanConnectDialog> {
   }
 
   Future<void> _verify() async {
-    final code = latinDigits(_codeCtrl.text).trim();
+    final code = latinDigits(_codeCtrl.text).replaceAll(RegExp(r'[\s\-]'), '');
     if (!RegExp(r'^\d{4,8}$').hasMatch(code)) {
       setState(() => _error = 'کد پیامکی را درست وارد کنید.');
       return;
