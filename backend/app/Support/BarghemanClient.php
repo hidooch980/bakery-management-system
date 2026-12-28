@@ -210,6 +210,20 @@ class BarghemanClient
         if (! is_array($json)) {
             throw new RuntimeException('پاسخ سامانهٔ «برق من» خوانا نبود.');
         }
+        // پاسخ خطادار با وضعیت ۲۰۰ (success/status منفی) هرگز خالیِ
+        // «بدون خاموشی» حساب نمی‌شود، حتی اگر data خالی همراهش باشد.
+        $successFlag = $json['success'] ?? $json['isSuccess'] ?? $json['is_success'] ?? null;
+        $statusFlag = $json['status'] ?? null;
+        if ($successFlag === false || $statusFlag === false
+            || (is_int($statusFlag) && $statusFlag >= 400)) {
+            $apiMessage = self::apiErrorMessage($json, 200);
+            if (preg_match('/منقضی|وارد شوید|مجدداً وارد|unauthori[sz]ed|token.*expir|expir.*token/iu', $apiMessage)) {
+                throw new BarghemanAuthExpired;
+            }
+            throw new BarghemanAreaException($apiMessage === 'استعلام خاموشی از «برق من» ناموفق بود (کد 200).'
+                ? 'سامانهٔ «برق من» برای این شناسه قبض پاسخ ناموفق داد.'
+                : $apiMessage);
+        }
         $items = $json['data'] ?? $json['items'] ?? null;
         if (! is_array($items)) {
             // سامانه گاهی انقضای ورود را با وضعیت ۲۰۰ و پیام خطا می‌گوید؛
@@ -245,6 +259,12 @@ class BarghemanClient
                 'reason' => is_string($reason) && trim($reason) !== '' ? mb_substr(trim($reason), 0, 255) : null,
                 'address' => is_string($address) && trim($address) !== '' ? mb_substr(trim($address), 0, 255) : null,
             ];
+        }
+
+        if ($items !== [] && $windows === []) {
+            // سامانه بازه فرستاده ولی هیچ‌کدام خوانا نیست؛ این «بدون
+            // خاموشی» نیست، پاسخ خوانا نبوده است.
+            throw new BarghemanAreaException('پاسخ سامانهٔ «برق من» خوانا نبود؛ بازهٔ خاموشی با قالب شناخته‌شده برنگشت.');
         }
 
         usort($windows, fn ($a, $b) => [$a['date'], $a['start_time']] <=> [$b['date'], $b['start_time']]);
