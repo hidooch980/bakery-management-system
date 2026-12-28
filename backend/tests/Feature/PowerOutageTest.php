@@ -49,17 +49,21 @@ class PowerOutageTest extends TestCase
             ->assertJsonPath('data.has_outage_today', false)
             ->assertJsonPath('data.all_normal_today', false)
             ->assertJsonPath('data.last_checked_at', null)
-            ->assertJsonCount(2, 'data.areas')
+            ->assertJsonCount(3, 'data.areas')
             ->assertJsonPath('data.areas.0.area_key', 'hidooch')
             ->assertJsonPath('data.areas.0.area_name', 'شهر هیدوچ')
             ->assertJsonPath('data.areas.0.bill_id', '7077112309126')
             ->assertJsonPath('data.areas.0.status', 'unknown')
             ->assertJsonPath('data.areas.0.is_today', false)
             ->assertJsonPath('data.areas.1.area_key', 'sib')
-            ->assertJsonPath('data.areas.1.area_name', 'شهر سیب')
+            ->assertJsonPath('data.areas.1.area_name', 'شهر سیب ۱')
             ->assertJsonPath('data.areas.1.bill_id', '7112797409128')
             ->assertJsonPath('data.areas.1.status', 'unknown')
-            ->assertJsonPath('data.areas.1.is_today', false);
+            ->assertJsonPath('data.areas.1.is_today', false)
+            ->assertJsonPath('data.areas.2.area_key', 'sib2')
+            ->assertJsonPath('data.areas.2.area_name', 'شهر سیب ۲')
+            ->assertJsonPath('data.areas.2.bill_id', '7030068209120')
+            ->assertJsonPath('data.areas.2.status', 'unknown');
     }
 
     public function test_ثبت_خاموشی_برای_هیدوچ_و_عادی_برای_سیب_هشدار_امروز_را_فعال_می‌کند(): void
@@ -100,8 +104,12 @@ class PowerOutageTest extends TestCase
             ->putJson('/api/v1/power-outages/hidooch', ['status' => 'normal'])
             ->assertOk();
 
+        $this->actingAs($this->admin)
+            ->putJson('/api/v1/power-outages/sib', ['status' => 'normal'])
+            ->assertOk();
+
         $response = $this->actingAs($this->admin)
-            ->putJson('/api/v1/power-outages/sib', ['status' => 'normal']);
+            ->putJson('/api/v1/power-outages/sib2', ['status' => 'normal']);
 
         $response->assertOk()
             ->assertJsonPath('data.has_outage_today', false)
@@ -469,7 +477,7 @@ class PowerOutageTest extends TestCase
             if (str_ends_with($url, '/api/ebills/AddBill')) {
                 return Http::response(['message' => 'not allowed'], 400);
             }
-            $this->assertContains($request['bill_id'], ['7077112309126', '7112797409128']);
+            $this->assertContains($request['bill_id'], ['7077112309126', '7112797409128', '7030068209120']);
 
             return Http::response(['data' => [
                 ['outage_date' => '1405/10/06', 'outage_start_time' => '14:00', 'outage_stop_time' => '16:00'],
@@ -503,7 +511,7 @@ class PowerOutageTest extends TestCase
                 return Http::response(['data' => $bills], 200);
             }
             if (str_ends_with($url, '/api/ebills/AddBill')) {
-                $this->assertSame('7112797409128', $request['bill_id']);
+                $this->assertContains($request['bill_id'], ['7112797409128', '7030068209120']);
                 $added = true;
 
                 return Http::response(['status' => 200], 200);
