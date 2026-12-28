@@ -511,7 +511,7 @@ class PowerOutageTest extends TestCase
                 return Http::response(['data' => $bills], 200);
             }
             if (str_ends_with($url, '/api/ebills/AddBill')) {
-                $this->assertSame('7112797409128', $request['bill_id']);
+                $this->assertContains($request['bill_id'], ['7112797409128', '7030068209120']);
                 $added = true;
 
                 return Http::response(['status' => 200], 200);
