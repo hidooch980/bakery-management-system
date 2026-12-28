@@ -2777,6 +2777,12 @@ class BakeryApi {
     return PowerOutageRefreshResult.fromJson(body);
   }
 
+  /// تلاش دوبارهٔ استعلام فقط یک منطقه (مثلاً شهر سیب).
+  Future<PowerOutageRefreshResult> refreshPowerOutageArea(String areaKey) async {
+    final body = await _client.post('/power-outages/$areaKey/refresh');
+    return PowerOutageRefreshResult.fromJson(body);
+  }
+
   /// فرستادن کد پیامکی «برق من» به شمارهٔ مدیر برای اتصال حساب خودش.
   Future<String> sendBarghemanOtp(String mobile) async {
     final body = await _client.post('/power-outages/connect/send-otp', {

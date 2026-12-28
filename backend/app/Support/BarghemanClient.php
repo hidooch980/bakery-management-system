@@ -77,10 +77,123 @@ class BarghemanClient
             throw new BarghemanAuthExpired;
         }
         if (! $response->successful()) {
-            throw new RuntimeException('استعلام خاموشی از «برق من» ناموفق بود.');
+            throw new BarghemanAreaException(self::apiErrorMessage($response->json(), $response->status()));
         }
 
         return self::parseBlackouts($response->json());
+    }
+
+    /**
+     * شناسهٔ قبض‌های ثبت‌شده در حساب مدیر (GetBills).
+     *
+     * استعلام خاموشی قبضی که در حساب نیست ممکن است بی‌صدا خالی یا
+     * خطا برگردد؛ برای همین پیش از استعلام، بودن هر قبض در حساب
+     * بررسی می‌شود تا دلیل به‌روزنشدن یک منطقه دقیق معلوم باشد.
+     *
+     * @return array<int, string>
+     */
+    public function accountBillIds(string $token): array
+    {
+        try {
+            $response = Http::timeout($this->timeout)->acceptJson()
+                ->withToken($token)
+                ->get($this->baseUrl.'/api/ebills/GetBills');
+        } catch (Throwable) {
+            throw new RuntimeException('ارتباط با سامانهٔ «برق من» برقرار نشد؛ اینترنت سرور را بررسی کنید.');
+        }
+        if ($response->status() === 401 || $response->status() === 403) {
+            throw new BarghemanAuthExpired;
+        }
+        if (! $response->successful()) {
+            throw new BarghemanAreaException(self::apiErrorMessage($response->json(), $response->status()));
+        }
+
+        return self::extractBillIds($response->json());
+    }
+
+    /** افزودن یک شناسهٔ قبض به حساب مدیر (AddBill). */
+    public function addBillToAccount(string $token, string $billId): void
+    {
+        $response = $this->post('/api/ebills/AddBill', [
+            'bill_id' => self::normalizeBillId($billId),
+        ], $token);
+        if ($response->status() === 401 || $response->status() === 403) {
+            throw new BarghemanAuthExpired;
+        }
+        if (! $response->successful()) {
+            throw new BarghemanAreaException(self::apiErrorMessage($response->json(), $response->status()));
+        }
+    }
+
+    /** شناسهٔ قبض را به ۱۳ رقم لاتین تمیز تبدیل می‌کند؛ نامعتبر یعنی null. */
+    public static function normalizeBillId(?string $billId): ?string
+    {
+        if ($billId === null) {
+            return null;
+        }
+        $digits = self::normalizeDigits($billId);
+
+        return preg_match('/^\d{13}$/', $digits) ? $digits : null;
+    }
+
+    /**
+     * یافتن شناسهٔ قبض‌ها در پاسخ GetBills، هرجا که سامانه گذاشته
+     * باشدشان (bill_id و BillId و مانند آن، در هر عمقی).
+     *
+     * @return array<int, string>
+     */
+    public static function extractBillIds(mixed $json): array
+    {
+        $found = [];
+        $walk = function (mixed $node) use (&$walk, &$found): void {
+            if (! is_array($node)) {
+                return;
+            }
+            foreach ($node as $key => $value) {
+                if (is_string($key)
+                    && in_array(strtolower(str_replace(['_', '-'], '', $key)), ['billid', 'billnumber', 'subscriptionid'], true)
+                    && (is_string($value) || is_int($value))) {
+                    $billId = self::normalizeBillId((string) $value);
+                    if ($billId !== null) {
+                        $found[$billId] = true;
+                    }
+                }
+                if (is_array($value)) {
+                    $walk($value);
+                }
+            }
+        };
+        $walk($json);
+
+        return array_keys($found);
+    }
+
+    /** پیام خطای خود سامانه، اگر در پاسخ باشد؛ وگرنه پیام روشن فارسی با کد وضعیت. */
+    public static function apiErrorMessage(mixed $json, int $status): string
+    {
+        $message = null;
+        $walk = function (mixed $node) use (&$walk, &$message): void {
+            if ($message !== null || ! is_array($node)) {
+                return;
+            }
+            foreach ($node as $key => $value) {
+                if (is_string($key)
+                    && in_array(strtolower($key), ['message', 'error', 'errormessage', 'error_message', 'title'], true)
+                    && is_string($value) && trim($value) !== '') {
+                    $message = mb_substr(trim($value), 0, 200);
+
+                    return;
+                }
+                if (is_array($value)) {
+                    $walk($value);
+                }
+            }
+        };
+        $walk($json);
+
+        return $message !== null
+            ? 'سامانهٔ «برق من» خطا داد: '.$message
+            : 'استعلام خاموشی از «برق من» ناموفق بود (کد '.$status.').';
     }
 
     /**
@@ -98,8 +211,11 @@ class BarghemanClient
         }
         $items = $json['data'] ?? $json['items'] ?? null;
         if (! is_array($items)) {
-            // پاسخ نامفهوم هرگز «بدون خاموشی» حساب نمی‌شود.
-            throw new RuntimeException('پاسخ سامانهٔ «برق من» خوانا نبود.');
+            // پاسخ نامفهوم هرگز «بدون خاموشی» حساب نمی‌شود؛ اگر سامانه
+            // پیام خطا داده، همان دلیل دقیق روی کارت منطقه می‌نشیند.
+            throw new BarghemanAreaException(self::apiErrorMessage($json, 200) === 'استعلام خاموشی از «برق من» ناموفق بود (کد 200).'
+                ? 'پاسخ سامانهٔ «برق من» خوانا نبود.'
+                : self::apiErrorMessage($json, 200));
         }
 
         $windows = [];
@@ -233,3 +349,6 @@ class BarghemanAuthExpired extends RuntimeException
         parent::__construct('اتصال «برق من» منقضی شده است؛ مدیر باید دوباره با کد پیامکی وصل شود.');
     }
 }
+
+/** خطای استعلام یک منطقه؛ پیامش عیناً روی کارت همان منطقه نشان داده می‌شود. */
+class BarghemanAreaException extends RuntimeException {}

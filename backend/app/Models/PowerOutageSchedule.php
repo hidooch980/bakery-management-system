@@ -49,6 +49,9 @@ class PowerOutageSchedule extends Model
         'end_time',
         'reason',
         'windows',
+        'last_error',
+        'last_attempt_at',
+        'bill_in_account',
         'source',
         'checked_at',
         'updated_by',
@@ -60,6 +63,8 @@ class PowerOutageSchedule extends Model
             'outage_date' => 'date',
             'checked_at' => 'datetime',
             'windows' => 'array',
+            'last_attempt_at' => 'datetime',
+            'bill_in_account' => 'boolean',
         ];
     }
 

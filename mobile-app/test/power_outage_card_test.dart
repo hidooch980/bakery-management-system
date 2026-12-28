@@ -245,4 +245,37 @@ void _smartOutageTests() {
     expect(overview.areas.first.tomorrow.single.timeRangeLabel,
         '۱۰:۰۰ تا ۱۲:۰۰');
   });
+
+  testWidgets('خطای سیب روی کارت با دلیل دقیق دیده می‌شود', (tester) async {
+    final overview = PowerOutageOverview.fromJson({
+      'has_outage_today': false,
+      'all_normal_today': false,
+      'server_now': '2026-12-28T08:00:00+03:30',
+      'areas': [
+        {
+          'area_key': 'hidooch',
+          'area_name': 'شهر هیدوچ',
+          'status': 'normal',
+          'source': 'bargheman',
+          'is_today': false,
+          'sync_error': null,
+          'bill_in_account': true,
+        },
+        {
+          'area_key': 'sib',
+          'area_name': 'شهر سیب',
+          'status': 'unknown',
+          'source': 'manual',
+          'is_today': false,
+          'sync_error':
+              'شناسهٔ قبض شهر سیب در حساب «برق من» شما نیست؛ در اپ «برق من» اضافه کنید.',
+          'bill_in_account': false,
+        },
+      ],
+    });
+    await tester.pumpWidget(_host(PowerOutageCard(initialData: overview)));
+    expect(find.text('به‌روز نشد'), findsOneWidget);
+    expect(find.textContaining('در حساب «برق من» شما نیست'), findsOneWidget);
+    expect(overview.areas.last.billInAccount, isFalse);
+  });
 }

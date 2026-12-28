@@ -109,6 +109,7 @@ class PowerOutageController extends Controller
             'end_time' => $isScheduled ? $validated['end_time'] : null,
             'reason' => $isScheduled ? ($validated['reason'] ?? null) : null,
             'source' => PowerOutageSchedule::SOURCE_MANUAL, // ثبت دستی هرگز خودش را برق من جا نمی‌زند
+            'last_error' => null,
             'checked_at' => $validated['status'] === PowerOutageSchedule::STATUS_UNKNOWN ? null : $nowTehran->copy(),
             'updated_by' => $request->user()?->id,
         ];
@@ -130,6 +131,20 @@ class PowerOutageController extends Controller
     {
         $bakeryId = (int) CurrentBakery::id();
         $result = $sync->refreshBakery($bakeryId, $request->user()?->id);
+
+        return response()->json([
+            'data' => $this->buildPayload($bakeryId),
+            'refreshed' => $result['refreshed'],
+            'needs_connection' => $result['needs_connection'],
+            'message' => $result['message'],
+        ]);
+    }
+
+    /** تلاش دوبارهٔ استعلام فقط یک منطقه (مثلاً شهر سیب). */
+    public function refreshArea(Request $request, PowerOutageSync $sync, string $areaKey): JsonResponse
+    {
+        $bakeryId = (int) CurrentBakery::id();
+        $result = $sync->refreshBakery($bakeryId, $request->user()?->id, $areaKey);
 
         return response()->json([
             'data' => $this->buildPayload($bakeryId),
@@ -284,6 +299,9 @@ class PowerOutageController extends Controller
                 'source' => $row->source,
                 'checked_at' => $checkedTehran?->toIso8601String(),
                 'is_today' => $isToday,
+                'sync_error' => $row->last_error,
+                'sync_attempted_at' => $row->last_attempt_at?->copy()->setTimezone(self::TIMEZONE)->toIso8601String(),
+                'bill_in_account' => $row->bill_in_account,
                 'windows' => $this->upcomingWindows($row, $todayStr),
                 'tomorrow' => $this->windowsOn($row, $nowTehran->copy()->addDay()->toDateString()),
             ];

@@ -15,6 +15,8 @@ class PowerOutageArea {
     required this.checkedAtRaw,
     required this.isToday,
     this.tomorrow = const [],
+    this.syncError,
+    this.billInAccount,
   });
 
   final String areaKey;
@@ -29,6 +31,9 @@ class PowerOutageArea {
   final String? checkedAtRaw;
   final bool isToday;
   final List<PowerOutageWindow> tomorrow;
+  /// دلیل دقیق به‌روزنشدن همین منطقه؛ null یعنی آخرین استعلام موفق بوده.
+  final String? syncError;
+  final bool? billInAccount;
 
   factory PowerOutageArea.fromJson(Map<String, dynamic> json) {
     return PowerOutageArea(
@@ -43,6 +48,10 @@ class PowerOutageArea {
       source: (json['source'] ?? 'manual').toString(),
       checkedAtRaw: json['checked_at']?.toString(),
       isToday: json['is_today'] == true,
+      syncError: (json['sync_error'] as String?)?.trim().isEmpty == true
+          ? null
+          : json['sync_error']?.toString(),
+      billInAccount: json['bill_in_account'] as bool?,
       tomorrow: ((json['tomorrow'] as List?) ?? const [])
           .whereType<Map>()
           .map((e) => PowerOutageWindow.fromJson(e.cast<String, dynamic>()))
