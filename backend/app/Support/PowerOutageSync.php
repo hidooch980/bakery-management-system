@@ -146,6 +146,26 @@ class PowerOutageSync
                 continue;
             }
 
+            if ($windows === [] && ($billMissingFromAccount || $accountBillIds === null)) {
+                // پاسخ خالی فقط وقتی «بدون خاموشی» است که بودن قبض در
+                // حساب تأیید شده باشد. قبضِ بیرون از حساب (سیب) برای
+                // سامانه دسترس‌پذیر نیست و پاسخ خالی‌اش هیچ چیزی را
+                // ثابت نمی‌کند؛ کارت باید صادقانه «تأیید نشده» بماند،
+                // نه سبزِ «بدون خاموشی امروز».
+                $message = $billMissingFromAccount
+                    ? 'سامانهٔ «برق من» برای شناسهٔ قبض '.$area->area_name.' هیچ بازه‌ای برنگرداند و این قبض در حساب شما نیست و خودکار هم اضافه نشد؛ پس «بدون خاموشی» تأیید نشده است. در اپ «برق من» شناسهٔ قبض '.$area->area_name.' را به اشتراک‌هایتان اضافه کنید، بعد «تلاش دوبارهٔ همین منطقه» را بزنید تا ساعت امروز و فردا بیاید.'
+                    : 'سامانهٔ «برق من» برای شناسهٔ قبض '.$area->area_name.' پاسخ خالی داد و بودن قبض در حساب هم تأیید نشد؛ پس «بدون خاموشی» تأیید نشده است و در چک بعدی دوباره تلاش می‌شود.';
+                $area->update([
+                    'status' => empty($area->windows) ? PowerOutageSchedule::STATUS_UNKNOWN : $area->status,
+                    'last_error' => $message,
+                    'last_attempt_at' => $now->copy(),
+                    'bill_in_account' => $billMissingFromAccount ? false : $area->bill_in_account,
+                ]);
+                $errors[] = $area->area_name;
+
+                continue;
+            }
+
             $todayWindows = array_values(array_filter($windows, fn ($w) => $w['date'] === $today->toDateString()));
             $first = $todayWindows[0] ?? null;
 
