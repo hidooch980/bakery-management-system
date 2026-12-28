@@ -295,6 +295,11 @@ class PowerOutageTest extends TestCase
             if (str_ends_with($url, '/api/otp/verifyCode')) {
                 return Http::response(['data' => ['token' => 'manager-token']], 200);
             }
+            if (str_ends_with($url, '/api/ebills/GetBills')) {
+                return Http::response(['data' => [
+                    ['bill_id' => '7077112309126'], ['bill_id' => '7112797409128'],
+                ]], 200);
+            }
             // استعلام خاموشی: تاریخ‌ها باید شمسی باشند.
             $this->assertSame('1405/10/06', $request['from_date']);
             $this->assertSame('1405/10/07', $request['to_date']);
