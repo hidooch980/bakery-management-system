@@ -311,7 +311,6 @@ class PowerOutageController extends Controller
             $allNormalToday = false;
         }
 
-        $areas = $this->collapseSibAreas($areas);
 
         $connection = BarghemanConnection::withoutGlobalScope('bakery')
             ->where('bakery_id', $bakeryId)->first();
@@ -366,48 +365,6 @@ class PowerOutageController extends Controller
             ->get()
             ->sortBy(fn (PowerOutageSchedule $row) => $order[$row->area_key] ?? 999)
             ->values();
-    }
-
-    /**
-     * هر دو شناسهٔ سیب استعلام می‌شوند؛ هرکدام جواب داد همان «شهر سیب» است.
-     * جواب یعنی بازهٔ خاموشی برگشته یا قبض در حساب تأیید و بررسی موفق بوده.
-     * اگر فقط یکی جواب داده، دیگری از کارت حذف می‌شود تا تکراریِ مرده
-     * گیج‌کننده نباشد؛ اگر هر دو جواب داده‌اند هر دو با برچسب ۱ و ۲ می‌مانند؛
-     * اگر هیچ‌کدام هنوز جواب نداده، هر دو با خطای صادقانه دیده می‌شوند.
-     */
-    private function collapseSibAreas(array $areas): array
-    {
-        $answered = [];
-        foreach ($areas as $area) {
-            if (! in_array($area['area_key'], ['sib', 'sib2'], true)) {
-                continue;
-            }
-            $hasWindows = ! empty($area['windows']);
-            $confirmed = ($area['bill_in_account'] ?? null) === true
-                && empty($area['sync_error'])
-                && ! empty($area['checked_at']);
-            if ($hasWindows || $confirmed) {
-                $answered[] = $area['area_key'];
-            }
-        }
-
-        if (count($answered) !== 1) {
-            return $areas;
-        }
-
-        $winner = $answered[0];
-        $result = [];
-        foreach ($areas as $area) {
-            if (in_array($area['area_key'], ['sib', 'sib2'], true)) {
-                if ($area['area_key'] !== $winner) {
-                    continue;
-                }
-                $area['area_name'] = 'شهر سیب';
-            }
-            $result[] = $area;
-        }
-
-        return $result;
     }
 
     /** بازه‌های امروز و فردای یک منطقه از ستون windows. */

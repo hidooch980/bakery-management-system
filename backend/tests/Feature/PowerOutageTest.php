@@ -49,21 +49,17 @@ class PowerOutageTest extends TestCase
             ->assertJsonPath('data.has_outage_today', false)
             ->assertJsonPath('data.all_normal_today', false)
             ->assertJsonPath('data.last_checked_at', null)
-            ->assertJsonCount(3, 'data.areas')
+            ->assertJsonCount(2, 'data.areas')
             ->assertJsonPath('data.areas.0.area_key', 'hidooch')
             ->assertJsonPath('data.areas.0.area_name', 'شهر هیدوچ')
             ->assertJsonPath('data.areas.0.bill_id', '7077112309126')
             ->assertJsonPath('data.areas.0.status', 'unknown')
             ->assertJsonPath('data.areas.0.is_today', false)
             ->assertJsonPath('data.areas.1.area_key', 'sib')
-            ->assertJsonPath('data.areas.1.area_name', 'شهر سیب ۱')
-            ->assertJsonPath('data.areas.1.bill_id', '7112797409128')
+            ->assertJsonPath('data.areas.1.area_name', 'شهر سیب')
+            ->assertJsonPath('data.areas.1.bill_id', '7030068209120')
             ->assertJsonPath('data.areas.1.status', 'unknown')
-            ->assertJsonPath('data.areas.1.is_today', false)
-            ->assertJsonPath('data.areas.2.area_key', 'sib2')
-            ->assertJsonPath('data.areas.2.area_name', 'شهر سیب ۲')
-            ->assertJsonPath('data.areas.2.bill_id', '7030068209120')
-            ->assertJsonPath('data.areas.2.status', 'unknown');
+            ->assertJsonPath('data.areas.1.is_today', false);
     }
 
     public function test_ثبت_خاموشی_برای_هیدوچ_و_عادی_برای_سیب_هشدار_امروز_را_فعال_می‌کند(): void
@@ -104,12 +100,8 @@ class PowerOutageTest extends TestCase
             ->putJson('/api/v1/power-outages/hidooch', ['status' => 'normal'])
             ->assertOk();
 
-        $this->actingAs($this->admin)
-            ->putJson('/api/v1/power-outages/sib', ['status' => 'normal'])
-            ->assertOk();
-
         $response = $this->actingAs($this->admin)
-            ->putJson('/api/v1/power-outages/sib2', ['status' => 'normal']);
+            ->putJson('/api/v1/power-outages/sib', ['status' => 'normal']);
 
         $response->assertOk()
             ->assertJsonPath('data.has_outage_today', false)
@@ -255,7 +247,7 @@ class PowerOutageTest extends TestCase
         Http::fake(function ($request) {
             if (str_ends_with($request->url(), '/api/ebills/GetBills')) {
                 return Http::response(['data' => [
-                    ['bill_id' => '7077112309126'], ['bill_id' => '7112797409128'],
+                    ['bill_id' => '7077112309126'], ['bill_id' => '7030068209120'],
                 ]], 200);
             }
             $billId = $request['bill_id'] ?? null;
@@ -311,7 +303,7 @@ class PowerOutageTest extends TestCase
             }
             if (str_ends_with($url, '/api/ebills/GetBills')) {
                 return Http::response(['data' => [
-                    ['bill_id' => '7077112309126'], ['bill_id' => '7112797409128'],
+                    ['bill_id' => '7077112309126'], ['bill_id' => '7030068209120'],
                 ]], 200);
             }
             // استعلام خاموشی: تاریخ‌ها باید شمسی باشند.
@@ -477,7 +469,7 @@ class PowerOutageTest extends TestCase
             if (str_ends_with($url, '/api/ebills/AddBill')) {
                 return Http::response(['message' => 'not allowed'], 400);
             }
-            $this->assertContains($request['bill_id'], ['7077112309126', '7112797409128', '7030068209120']);
+            $this->assertContains($request['bill_id'], ['7077112309126', '7030068209120']);
 
             return Http::response(['data' => [
                 ['outage_date' => '1405/10/06', 'outage_start_time' => '14:00', 'outage_stop_time' => '16:00'],
@@ -505,18 +497,18 @@ class PowerOutageTest extends TestCase
             if (str_ends_with($url, '/api/ebills/GetBills')) {
                 $bills = [['bill_id' => '7077112309126']];
                 if ($added) {
-                    $bills[] = ['BillId' => '7112797409128'];
+                    $bills[] = ['BillId' => '7030068209120'];
                 }
 
                 return Http::response(['data' => $bills], 200);
             }
             if (str_ends_with($url, '/api/ebills/AddBill')) {
-                $this->assertContains($request['bill_id'], ['7112797409128', '7030068209120']);
+                $this->assertContains($request['bill_id'], ['7030068209120']);
                 $added = true;
 
                 return Http::response(['status' => 200], 200);
             }
-            if (($request['bill_id'] ?? null) === '7112797409128') {
+            if (($request['bill_id'] ?? null) === '7030068209120') {
                 return Http::response(['data' => [
                     ['outage_date' => '1405/10/06', 'outage_start_time' => '09:00', 'outage_stop_time' => '11:00'],
                 ]], 200);
@@ -541,10 +533,10 @@ class PowerOutageTest extends TestCase
             $url = $request->url();
             if (str_ends_with($url, '/api/ebills/GetBills')) {
                 return Http::response(['data' => [
-                    ['bill_id' => '7077112309126'], ['bill_id' => '7112797409128'],
+                    ['bill_id' => '7077112309126'], ['bill_id' => '7030068209120'],
                 ]], 200);
             }
-            if (($request['bill_id'] ?? null) === '7112797409128') {
+            if (($request['bill_id'] ?? null) === '7030068209120') {
                 $sibCalls++;
                 // تلاش خودکار دوم هم شکست می‌خورد تا خطا روی کارت بنشیند.
                 if ($sibCalls <= 2) {
@@ -608,10 +600,10 @@ class PowerOutageTest extends TestCase
         Http::fake(function ($request) {
             if (str_ends_with($request->url(), '/api/ebills/GetBills')) {
                 return Http::response(['data' => [
-                    ['bill_id' => '7077112309126'], ['bill_id' => '7112797409128'],
+                    ['bill_id' => '7077112309126'], ['bill_id' => '7030068209120'],
                 ]], 200);
             }
-            if (($request['bill_id'] ?? null) === '7112797409128') {
+            if (($request['bill_id'] ?? null) === '7030068209120') {
                 return Http::response(['data' => [
                     ['outage_date' => '1405/10/07', 'outage_start_time' => '09:00', 'outage_stop_time' => '11:00'],
                 ]], 200);
@@ -634,10 +626,10 @@ class PowerOutageTest extends TestCase
         Http::fake(function ($request) {
             if (str_ends_with($request->url(), '/api/ebills/GetBills')) {
                 return Http::response(['data' => [
-                    ['bill_id' => '7077112309126'], ['bill_id' => '7112797409128'],
+                    ['bill_id' => '7077112309126'], ['bill_id' => '7030068209120'],
                 ]], 200);
             }
-            if (($request['bill_id'] ?? null) === '7112797409128') {
+            if (($request['bill_id'] ?? null) === '7030068209120') {
                 return Http::response(['success' => false, 'message' => 'اشتراک یافت نشد', 'data' => []], 200);
             }
 
@@ -654,18 +646,18 @@ class PowerOutageTest extends TestCase
     {
         $shapes = [
             // کلید ناشناخته و مقدار عددی
-            ['data' => [['id' => 7112797409128]]],
+            ['data' => [['id' => 7030068209120]]],
             // ارقام فارسی زیر کلید code
             ['data' => [['code' => '۷۱۱۲۷۹۷۴۰۹۱۲۸']]],
             // صفر اول اضافه
-            ['data' => [['ebillId' => '07112797409128']]],
+            ['data' => [['ebillId' => '07030068209120']]],
             // چسبیده در رشته و تقسیم‌شده با جداکننده
             ['data' => [['title' => 'قبض 7112-7974-09128 سیب']]],
             // تو در تو با کلید billCode
-            ['result' => ['bills' => [['billCode' => '7112797409128']]]],
+            ['result' => ['bills' => [['billCode' => '7030068209120']]]],
         ];
         foreach ($shapes as $shape) {
-            $this->assertContains('7112797409128', BarghemanClient::extractBillIds($shape));
+            $this->assertContains('7030068209120', BarghemanClient::extractBillIds($shape));
         }
         // عدد بلندتر از شناسه یا شمارهٔ موبایل، قبض حساب نمی‌شود.
         $this->assertSame([], BarghemanClient::extractBillIds(['data' => [['mobile' => '09123456789', 'amount' => 123456789012345]]]));
@@ -681,7 +673,7 @@ class PowerOutageTest extends TestCase
                     ['id' => '۷۰۷۷۱۱۲۳۰۹۱۲۶'], ['id' => '۷۱۱۲۷۹۷۴۰۹۱۲۸'],
                 ]], 200);
             }
-            if (($request['bill_id'] ?? null) === '7112797409128') {
+            if (($request['bill_id'] ?? null) === '7030068209120') {
                 return Http::response(['data' => [
                     ['outage_date' => '1405/10/07', 'outage_start_time' => '09:00', 'outage_stop_time' => '11:00'],
                 ]], 200);
