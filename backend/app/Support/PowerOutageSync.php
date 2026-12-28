@@ -115,7 +115,15 @@ class PowerOutageSync
             }
 
             try {
-                $windows = $this->client->plannedBlackouts($token, $billId, $today, $tomorrow);
+                // خطای گذرای سامانه یک بار خودکار دوباره تلاش می‌شود؛
+                // مدیر نباید برای خطای موقت دکمه بزند.
+                try {
+                    $windows = $this->client->plannedBlackouts($token, $billId, $today, $tomorrow);
+                } catch (BarghemanAuthExpired $e) {
+                    throw $e;
+                } catch (RuntimeException) {
+                    $windows = $this->client->plannedBlackouts($token, $billId, $today, $tomorrow);
+                }
             } catch (BarghemanAuthExpired $e) {
                 $area->update(['last_error' => $e->getMessage(), 'last_attempt_at' => $now->copy()]);
                 if ($connection !== null) {

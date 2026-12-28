@@ -60,6 +60,7 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
       _load();
     } else {
       _syncTicker();
+      _autoRefreshIfStale();
     }
   }
 
@@ -92,6 +93,9 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
         _failed = false;
       });
       _syncTicker();
+      // به‌روزرسانی کاملاً خودکار: دادهٔ کهنه‌تر از یک ساعت با بازشدن
+      // اپ خودش تازه می‌شود؛ مدیر دکمه‌ای نمی‌زند.
+      _autoRefreshIfStale();
     } catch (_) {
       // خطا یا قطعی اینترنت هرگز نباید خانهٔ مدیر را مسدود یا خراب کند.
       if (!mounted) return;
@@ -99,6 +103,18 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
         _failed = true;
       });
     }
+  }
+
+  bool _autoRefreshStarted = false;
+
+  void _autoRefreshIfStale() {
+    final data = _data;
+    if (_autoRefreshStarted || data == null) return;
+    if (!data.connected || !data.isStale) return;
+    _autoRefreshStarted = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _handleRefresh();
+    });
   }
 
   void _syncTicker() {

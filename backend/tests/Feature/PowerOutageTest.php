@@ -532,7 +532,8 @@ class PowerOutageTest extends TestCase
             }
             if (($request['bill_id'] ?? null) === '7112797409128') {
                 $sibCalls++;
-                if ($sibCalls === 1) {
+                // تلاش خودکار دوم هم شکست می‌خورد تا خطا روی کارت بنشیند.
+                if ($sibCalls <= 2) {
                     return Http::response(['message' => 'اشتراک یافت نشد'], 400);
                 }
 

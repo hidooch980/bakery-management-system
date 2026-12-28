@@ -278,4 +278,45 @@ void _smartOutageTests() {
     expect(find.textContaining('در حساب «برق من» شما نیست'), findsOneWidget);
     expect(overview.areas.last.billInAccount, isFalse);
   });
+
+  testWidgets('دادهٔ کهنه با بازشدن اپ خودکار تازه می‌شود', (tester) async {
+    var refreshCalls = 0;
+    final stale = PowerOutageOverview.fromJson({
+      'has_outage_today': false,
+      'all_normal_today': true,
+      'is_stale': true,
+      'connection': {'connected': true},
+      'server_now': '2026-12-28T08:00:00+03:30',
+      'areas': [
+        {
+          'area_key': 'hidooch',
+          'area_name': 'شهر هیدوچ',
+          'status': 'normal',
+          'source': 'bargheman',
+          'is_today': false,
+        },
+        {
+          'area_key': 'sib',
+          'area_name': 'شهر سیب',
+          'status': 'normal',
+          'source': 'bargheman',
+          'is_today': false,
+        },
+      ],
+    });
+    await tester.pumpWidget(_host(PowerOutageCard(
+      initialData: stale,
+      onRefresh: () async {
+        refreshCalls++;
+        return PowerOutageRefreshResult(
+          overview: stale,
+          refreshed: true,
+          message: 'به‌روز شد',
+        );
+      },
+    )));
+    await tester.pump();
+    await tester.pump();
+    expect(refreshCalls, 1);
+  });
 }
