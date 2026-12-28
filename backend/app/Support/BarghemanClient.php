@@ -154,8 +154,9 @@ class BarghemanClient
                     && in_array(strtolower(str_replace(['_', '-'], '', $key)), ['billid', 'billnumber', 'subscriptionid'], true)
                     && (is_string($value) || is_int($value))) {
                     $billId = self::normalizeBillId((string) $value);
-                    if ($billId !== null) {
-                        $found[$billId] = true;
+                    // کلید عددی در PHP به int تبدیل می‌شود؛ فهرست رشته‌ای نگه می‌داریم.
+                    if ($billId !== null && ! in_array($billId, $found, true)) {
+                        $found[] = $billId;
                     }
                 }
                 if (is_array($value)) {
@@ -165,7 +166,7 @@ class BarghemanClient
         };
         $walk($json);
 
-        return array_keys($found);
+        return $found;
     }
 
     /** پیام خطای خود سامانه، اگر در پاسخ باشد؛ وگرنه پیام روشن فارسی با کد وضعیت. */
