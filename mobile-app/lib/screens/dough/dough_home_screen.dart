@@ -8,6 +8,7 @@ import '../../services/last_used.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
 import '../../widgets/one_task.dart';
+import '../../widgets/power_outage_card.dart';
 import '../shared/me_screen.dart';
 import '../shared/settings_screen.dart';
 
@@ -167,10 +168,21 @@ class _DoughHomeScreenState extends State<DoughHomeScreen> {
           ),
         ],
       ),
-      body: switch (_stage) {
-        _Stage.asking => _ask(),
-        _Stage.done => _done(),
-      },
+      body: Column(
+        children: [
+          // ساعت خاموشی امروز و فردا برای خمیرگیر هم؛ فقط نمایش.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: PowerOutageCard(api: widget.api, readOnly: true),
+          ),
+          Expanded(
+            child: switch (_stage) {
+              _Stage.asking => _ask(),
+              _Stage.done => _done(),
+            },
+          ),
+        ],
+      ),
     );
   }
 

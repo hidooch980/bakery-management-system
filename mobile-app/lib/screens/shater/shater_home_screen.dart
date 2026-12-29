@@ -8,6 +8,7 @@ import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
 import '../../widgets/chane_comparison.dart';
 import '../../widgets/dough_rest_timer.dart';
+import '../../widgets/power_outage_card.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
@@ -184,6 +185,9 @@ class _ShaterHomeScreenState extends State<ShaterHomeScreen> {
           ),
         ),
         const SizedBox(height: 26),
+        // ساعت خاموشی امروز و فردا برای شاطر هم؛ فقط نمایش.
+        PowerOutageCard(api: widget.api, readOnly: true),
+        const SizedBox(height: 16),
         DoughRestTimer(api: widget.api),
         const SizedBox(height: 16),
         if (board.totalCount > 0) ...[

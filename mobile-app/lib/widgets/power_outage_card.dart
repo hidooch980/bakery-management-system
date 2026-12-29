@@ -13,7 +13,9 @@ const _kOutageAmber = Color(0xFFF59E0B);
 /// رنگ سبز وضعیت عادی برق.
 const _kOutageGreen = Color(0xFF22C55E);
 
-/// کارت جمع‌وجور وضعیت و ساعت خاموشی برق روی صفحهٔ اصلی مدیر.
+/// کارت جمع‌وجور وضعیت و ساعت خاموشی برق روی خانهٔ همهٔ نقش‌ها.
+/// مدیر کامل است؛ بقیه با [PowerOutageCard.readOnly] فقط ساعت امروز و
+/// فردا، شمارش معکوس و آخرین بررسی را می‌بینند.
 ///
 /// زیر ردیف «امروز» و بالای «ثبت سریع» قرار می‌گیرد:
 /// - وقتی خاموشی امروز هست: کارت هشدار با حاشیهٔ نارنجی ملایم، ساعت هر منطقه و شمارش معکوس زنده.
@@ -28,8 +30,12 @@ class PowerOutageCard extends StatefulWidget {
     this.onLoad,
     this.onUpdate,
     this.onRefresh,
+    this.readOnly = false,
   });
 
+  /// فقط‌نمایش برای فروشنده/شاطر/خمیرگیر/چانه‌گیر: بدون تازه‌سازی،
+  /// قطع اتصال، ویرایش شناسه یا ثبت دستی؛ آن‌ها فقط کار مدیر است.
+  final bool readOnly;
   final BakeryApi? api;
   final PowerOutageOverview? initialData;
   final DateTime? nowOverride;
@@ -108,6 +114,7 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
   bool _autoRefreshStarted = false;
 
   void _autoRefreshIfStale() {
+    if (widget.readOnly) return;
     final data = _data;
     if (_autoRefreshStarted || data == null) return;
     if (!data.connected || !data.isStale) return;
@@ -205,6 +212,7 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
         onUpdate: _handleUpdate,
         onRefresh: _handleRefresh,
         api: widget.api,
+        readOnly: widget.readOnly,
       ),
     );
   }
@@ -217,7 +225,9 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
       return const SizedBox.shrink();
     }
 
-    if (data.hasOutageToday || data.areas.any((a) => a.syncError != null)) {
+    if (data.hasOutageToday ||
+        data.areas.any((a) => a.syncError != null) ||
+        data.areas.any((a) => a.tomorrow.isNotEmpty)) {
       return _buildAlertCard(context, data);
     }
     if (data.allNormalToday) {
@@ -269,7 +279,9 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    'خاموشی برق امروز',
+                    data.hasOutageToday
+                        ? 'خاموشی برق امروز'
+                        : 'خاموشی برق فردا',
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
@@ -326,40 +338,46 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
               ? theme.colorScheme.error
               : _kOutageAmber;
 
-      return Row(
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            area.areaName,
-            style: theme.textTheme.bodyMedium?.copyWith(color: muted),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              area.timeRangeLabel ?? '',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+          Row(
+            children: [
+            Text(
+              area.areaName,
+              style: theme.textTheme.bodyMedium?.copyWith(color: muted),
             ),
-          ),
-          if (countdown != null) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: badgeColor.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(999),
-              ),
+            const SizedBox(width: 10),
+            Expanded(
               child: Text(
-                countdown,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: badgeColor,
-                  fontWeight: FontWeight.w700,
+                area.timeRangeLabel ?? '',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (countdown != null) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: badgeColor.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  countdown,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: badgeColor,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+            ],
+          ),
+          if (area.tomorrow.isNotEmpty) _tomorrowLine(context, area),
         ],
       );
     }
@@ -404,27 +422,33 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
     }
 
     if (area.status == 'normal') {
-      return Row(
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            area.areaName,
-            style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+          Row(
+            children: [
+              Text(
+                area.areaName,
+                style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'بدون خاموشی امروز',
+                  style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+                ),
+              ),
+              Container(
+                width: 8,
+                height: 8,
+                decoration: const BoxDecoration(
+                  color: _kOutageGreen,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'بدون خاموشی',
-              style: theme.textTheme.bodyMedium?.copyWith(color: muted),
-            ),
-          ),
-          Container(
-            width: 8,
-            height: 8,
-            decoration: const BoxDecoration(
-              color: _kOutageGreen,
-              shape: BoxShape.circle,
-            ),
-          ),
+          if (area.tomorrow.isNotEmpty) _tomorrowLine(context, area),
         ],
       );
     }
@@ -451,6 +475,19 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _tomorrowLine(BuildContext context, PowerOutageArea area) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(
+        'فردا: ${area.tomorrow.map((w) => w.timeRangeLabel).join(' و ')}',
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: _kOutageAmber,
+              fontWeight: FontWeight.w700,
+            ),
+      ),
     );
   }
 
@@ -546,11 +583,13 @@ class _PowerOutageCardState extends State<PowerOutageCard> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(width: 8),
-              Text(
-                'ثبت یا بررسی',
-                style: theme.textTheme.labelSmall?.copyWith(color: muted),
-              ),
+              if (!widget.readOnly) ...[
+                const SizedBox(width: 8),
+                Text(
+                  'ثبت یا بررسی',
+                  style: theme.textTheme.labelSmall?.copyWith(color: muted),
+                ),
+              ],
               const SizedBox(width: 4),
               Icon(Icons.chevron_left_rounded, size: 18, color: muted),
             ],
@@ -570,8 +609,10 @@ class PowerOutageDetailsSheet extends StatefulWidget {
     required this.onRefresh,
     this.nowOverride,
     this.api,
+    this.readOnly = false,
   });
 
+  final bool readOnly;
   final PowerOutageOverview initialData;
   final DateTime? nowOverride;
   final Future<PowerOutageOverview> Function({
@@ -852,31 +893,33 @@ class _PowerOutageDetailsSheetState extends State<PowerOutageDetailsSheet> {
                 ),
               ),
             ],
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: _refreshing ? null : _doRefresh,
-              icon: _refreshing
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.sync_rounded, size: 18),
-              label: const Text('به‌روزرسانی از برق من'),
-            ),
-            const SizedBox(height: 8),
-            if (_data.connected)
+            if (!widget.readOnly) ...[
+              const SizedBox(height: 10),
               OutlinedButton.icon(
-                onPressed: _refreshing ? null : _disconnect,
-                icon: const Icon(Icons.link_off_rounded, size: 18),
-                label: const Text('حساب برق من وصل است — قطع اتصال'),
-              )
-            else
-              FilledButton.icon(
-                onPressed: _refreshing ? null : _openConnectDialog,
-                icon: const Icon(Icons.bolt_rounded, size: 18),
-                label: const Text('اتصال حساب برق من با کد پیامکی'),
+                onPressed: _refreshing ? null : _doRefresh,
+                icon: _refreshing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.sync_rounded, size: 18),
+                label: const Text('به‌روزرسانی از برق من'),
               ),
+              const SizedBox(height: 8),
+              if (_data.connected)
+                OutlinedButton.icon(
+                  onPressed: _refreshing ? null : _disconnect,
+                  icon: const Icon(Icons.link_off_rounded, size: 18),
+                  label: const Text('حساب برق من وصل است — قطع اتصال'),
+                )
+              else
+                FilledButton.icon(
+                  onPressed: _refreshing ? null : _openConnectDialog,
+                  icon: const Icon(Icons.bolt_rounded, size: 18),
+                  label: const Text('اتصال حساب برق من با کد پیامکی'),
+                ),
+            ],
             if (_data.planningHint != null &&
                 _data.planningHint!.isNotEmpty) ...[
               const SizedBox(height: 10),
@@ -912,6 +955,7 @@ class _PowerOutageDetailsSheetState extends State<PowerOutageDetailsSheet> {
                 area: area,
                 nowMinutes: nowMinutes,
                 busy: _busyAreaKey == area.areaKey,
+                readOnly: widget.readOnly,
                 onMarkNormal: () => _markNormal(area),
                 onSchedule: () => _openScheduleDialog(area),
                 onRetry: () => _retryArea(area),
@@ -933,8 +977,10 @@ class _AreaDetailTile extends StatelessWidget {
     required this.onMarkNormal,
     required this.onSchedule,
     required this.onRetry,
+    this.readOnly = false,
   });
 
+  final bool readOnly;
   final PowerOutageArea area;
   final int nowMinutes;
   final bool busy;
@@ -981,7 +1027,7 @@ class _AreaDetailTile extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (area.billId != null && area.billId!.isNotEmpty)
+                if (!readOnly && area.billId != null && area.billId!.isNotEmpty)
                   Text(
                     persianDigits('شناسه قبض: ${area.billId}'),
                     style: theme.textTheme.labelSmall?.copyWith(color: muted),
@@ -1005,12 +1051,14 @@ class _AreaDetailTile extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: busy ? null : onRetry,
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('تلاش دوبارهٔ همین منطقه'),
-              ),
+              if (!readOnly) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: busy ? null : onRetry,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('تلاش دوبارهٔ همین منطقه'),
+                ),
+              ],
             ],
             if (area.tomorrow.isNotEmpty) ...[
               const SizedBox(height: 4),
@@ -1031,24 +1079,26 @@ class _AreaDetailTile extends StatelessWidget {
                 style: theme.textTheme.bodySmall?.copyWith(color: muted),
               ),
             ],
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: busy ? null : onSchedule,
-                    child: const Text('خاموشی امروز'),
+            if (!readOnly) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: busy ? null : onSchedule,
+                      child: const Text('خاموشی امروز'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: busy ? null : onMarkNormal,
-                    child: const Text('بدون خاموشی امروز'),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: busy ? null : onMarkNormal,
+                      child: const Text('بدون خاموشی امروز'),
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

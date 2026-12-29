@@ -35,7 +35,7 @@ PowerOutageOverview _alertOverview() => PowerOutageOverview.fromJson({
         {
           'area_key': 'sib',
           'area_name': 'شهر سیب',
-          'bill_id': '7112797409128',
+          'bill_id': '7030068209120',
           'status': 'normal',
           'outage_date': null,
           'start_time': null,
@@ -66,7 +66,7 @@ PowerOutageOverview _normalOverview() => PowerOutageOverview.fromJson({
         {
           'area_key': 'sib',
           'area_name': 'شهر سیب',
-          'bill_id': '7112797409128',
+          'bill_id': '7030068209120',
           'status': 'normal',
           'source': 'manual',
           'checked_at': '2026-12-27T13:00:00+03:30',
@@ -93,7 +93,7 @@ PowerOutageOverview _unknownOverview() => PowerOutageOverview.fromJson({
         {
           'area_key': 'sib',
           'area_name': 'شهر سیب',
-          'bill_id': '7112797409128',
+          'bill_id': '7030068209120',
           'status': 'unknown',
           'source': 'manual',
           'checked_at': null,
@@ -118,7 +118,7 @@ void main() {
       expect(find.text('۱۴:۰۰ تا ۱۶:۰۰'), findsOneWidget);
       expect(find.text('۱ ساعت و ۲۰ دقیقه دیگر'), findsOneWidget);
       expect(find.text('شهر سیب'), findsOneWidget);
-      expect(find.text('بدون خاموشی'), findsOneWidget);
+      expect(find.text('بدون خاموشی امروز'), findsOneWidget);
     });
 
     testWidgets('شمارش معکوس حالت در حال خاموشی و پایان یافته را درست نشان می‌دهد',
@@ -188,7 +188,7 @@ void main() {
 
       expect(find.text('وضعیت خاموشی برق'), findsOneWidget);
       expect(find.text('شناسه قبض: ۷۰۷۷۱۱۲۳۰۹۱۲۶'), findsOneWidget);
-      expect(find.text('شناسه قبض: ۷۱۱۲۷۹۷۴۰۹۱۲۸'), findsOneWidget);
+      expect(find.text('شناسه قبض: ۷۰۳۰۰۶۸۲۰۹۱۲۰'), findsOneWidget);
 
       await tester.tap(find.text('به‌روزرسانی از برق من'));
       await tester.pumpAndSettle();
@@ -207,6 +207,72 @@ void main() {
         find.text('وضعیت برق: عادی — هیدوچ و سیب بدون خاموشی'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('فقط‌خواندنی برای بقیه نقش‌ها: ساعت امروز و فردا بدون هیچ دکمهٔ تغییری',
+        (tester) async {
+      var refreshCalls = 0;
+      final overview = PowerOutageOverview.fromJson({
+        'has_outage_today': false,
+        'all_normal_today': true,
+        'last_checked_at': '2026-12-28T20:00:00+03:30',
+        'next_check_at': '2026-12-28T21:00:00+03:30',
+        'is_stale': true,
+        'connection': {'connected': true},
+        'server_now': '2026-12-28T20:25:00+03:30',
+        'areas': [
+          {
+            'area_key': 'hidooch',
+            'area_name': 'شهر هیدوچ',
+            'status': 'normal',
+            'source': 'bargheman',
+            'is_today': false,
+            'tomorrow': [
+              {'date': '2026-12-29', 'start_time': '11:00', 'end_time': '13:00'},
+            ],
+          },
+          {
+            'area_key': 'sib',
+            'area_name': 'شهر سیب',
+            'status': 'normal',
+            'source': 'bargheman',
+            'is_today': false,
+            'tomorrow': [
+              {'date': '2026-12-29', 'start_time': '09:00', 'end_time': '11:00'},
+            ],
+          },
+        ],
+      });
+
+      await tester.pumpWidget(_host(PowerOutageCard(
+        initialData: overview,
+        readOnly: true,
+        onRefresh: () async {
+          refreshCalls++;
+          return PowerOutageRefreshResult(
+              overview: overview, refreshed: true, message: '');
+        },
+      )));
+      await tester.pump();
+      await tester.pump();
+
+      // فردا روی خود کارت دیده می‌شود و دادهٔ کهنه تازه‌سازی نمی‌خواهد.
+      expect(find.text('خاموشی برق فردا'), findsOneWidget);
+      expect(find.text('فردا: ۱۱:۰۰ تا ۱۳:۰۰'), findsOneWidget);
+      expect(find.text('فردا: ۰۹:۰۰ تا ۱۱:۰۰'), findsOneWidget);
+      expect(find.text('آخرین بررسی ۲۰:۰۰'), findsOneWidget);
+      expect(refreshCalls, 0);
+
+      await tester.tap(find.text('خاموشی برق فردا'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('وضعیت خاموشی برق'), findsOneWidget);
+      expect(find.textContaining('شناسه قبض'), findsNothing);
+      expect(find.text('به‌روزرسانی از برق من'), findsNothing);
+      expect(find.textContaining('قطع اتصال'), findsNothing);
+      expect(find.textContaining('اتصال حساب برق من'), findsNothing);
+      expect(find.text('خاموشی امروز'), findsNothing);
+      expect(find.text('تلاش دوبارهٔ همین منطقه'), findsNothing);
     });
   });
 }

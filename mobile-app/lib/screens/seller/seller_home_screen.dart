@@ -17,6 +17,7 @@ import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
 import '../../widgets/attendance_card.dart';
 import '../../widgets/pay_card.dart';
+import '../../widgets/power_outage_card.dart';
 import '../../widgets/pos_device_report_card.dart';
 import '../../widgets/quick_sale_card.dart';
 import '../shared/phone_orders_screen.dart';
@@ -252,6 +253,9 @@ class _SellerHomeScreenState extends State<SellerHomeScreen> {
             .titleLarge
             ?.copyWith(fontWeight: FontWeight.w800),
       ),
+      const SizedBox(height: 14),
+      // ساعت خاموشی امروز و فردا برای فروشنده هم؛ فقط نمایش.
+      PowerOutageCard(api: widget.api, readOnly: true),
       const SizedBox(height: 14),
       StationRail(
         trailing: data.board == null
