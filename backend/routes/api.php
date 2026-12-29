@@ -415,6 +415,18 @@ Route::prefix('v1')->group(function () {
             Route::post('/backups', [BackupController::class, 'store']);
         });
 
+        // وضعیت و ساعت خاموشی برق مناطق (هیدوچ و سیب): خواندن برای همهٔ
+        // نقش‌ها روی خانهٔ خودشان؛ تغییر وضعیت و اتصال حساب برق من فقط مدیر.
+        Route::get('/power-outages', [PowerOutageController::class, 'index']);
+        Route::middleware('role:admin')->group(function () {
+            Route::put('/power-outages/{areaKey}', [PowerOutageController::class, 'update']);
+            Route::post('/power-outages/refresh', [PowerOutageController::class, 'refresh']);
+            Route::post('/power-outages/{areaKey}/refresh', [PowerOutageController::class, 'refreshArea']);
+            Route::post('/power-outages/connect/send-otp', [PowerOutageController::class, 'connectSendOtp']);
+            Route::post('/power-outages/connect/verify-otp', [PowerOutageController::class, 'connectVerifyOtp']);
+            Route::post('/power-outages/disconnect', [PowerOutageController::class, 'disconnect']);
+        });
+
         // --- Admin: reports & flour stock ---
         Route::middleware('permission:view-all-reports')->group(function () {
             // One answer, before the dashboard it stands in front of: is
@@ -427,17 +439,6 @@ Route::prefix('v1')->group(function () {
             Route::get('/owner-home', [OwnerHomeController::class, 'show'])
                 ->middleware('role:admin');
 
-            // وضعیت و ساعت خاموشی برق مناطق (هیدوچ و سیب) در صفحهٔ اصلی مدیر.
-            Route::get('/power-outages', [PowerOutageController::class, 'index']);
-            // تغییر وضعیت و اتصال حساب برق من فقط کار مدیر است.
-            Route::middleware('role:admin')->group(function () {
-                Route::put('/power-outages/{areaKey}', [PowerOutageController::class, 'update']);
-                Route::post('/power-outages/refresh', [PowerOutageController::class, 'refresh']);
-                Route::post('/power-outages/{areaKey}/refresh', [PowerOutageController::class, 'refreshArea']);
-                Route::post('/power-outages/connect/send-otp', [PowerOutageController::class, 'connectSendOtp']);
-                Route::post('/power-outages/connect/verify-otp', [PowerOutageController::class, 'connectVerifyOtp']);
-                Route::post('/power-outages/disconnect', [PowerOutageController::class, 'disconnect']);
-            });
 
             Route::get('/reports/dashboard', [ReportController::class, 'dashboard']);
             Route::get('/reports/production', [ReportController::class, 'production']);

@@ -16,7 +16,8 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
- * مدیریت وضعیت و ساعت خاموشی برق مناطق در صفحهٔ اصلی مدیر.
+ * وضعیت و ساعت خاموشی برق مناطق روی خانهٔ همهٔ نقش‌ها.
+ * خواندن برای همه است؛ شناسهٔ قبض، شمارهٔ اتصال و هر تغییری فقط مدیر.
  */
 class PowerOutageController extends Controller
 {
@@ -248,6 +249,9 @@ class PowerOutageController extends Controller
      */
     private function buildPayload(int $bakeryId): array
     {
+        // فروشنده/شاطر/خمیرگیر/چانه‌گیر فقط ساعت‌ها را می‌بینند؛
+        // شناسهٔ قبض و شمارهٔ حساب برق من به آن‌ها فرستاده نمی‌شود.
+        $canManage = (bool) request()->user()?->hasRole('admin');
         $rows = $this->ensureDefaults($bakeryId);
         $nowTehran = Carbon::now(self::TIMEZONE);
         $todayStr = $nowTehran->toDateString();
@@ -290,7 +294,7 @@ class PowerOutageController extends Controller
             $areas[] = [
                 'area_key' => $row->area_key,
                 'area_name' => $row->area_name,
-                'bill_id' => $row->bill_id,
+                'bill_id' => $canManage ? $row->bill_id : null,
                 'status' => $isPastScheduled ? PowerOutageSchedule::STATUS_UNKNOWN : $row->status,
                 'outage_date' => $isPastScheduled ? null : $outageDateStr,
                 'start_time' => $isPastScheduled ? null : $row->start_time,
@@ -317,6 +321,7 @@ class PowerOutageController extends Controller
             || trim((string) config('services.bargheman.token', '')) !== '';
 
         return [
+            'can_manage' => $canManage,
             'areas' => $areas,
             'has_outage_today' => $hasOutageToday,
             'all_normal_today' => $allNormalToday,
@@ -329,7 +334,7 @@ class PowerOutageController extends Controller
             'server_now' => $nowTehran->toIso8601String(),
             'connection' => [
                 'connected' => $connected,
-                'mobile' => $connection?->mobile,
+                'mobile' => $canManage ? $connection?->mobile : null,
                 'connected_at' => $connection?->connected_at?->copy()->setTimezone(self::TIMEZONE)->toIso8601String(),
                 'last_error' => $connection?->last_error,
             ],

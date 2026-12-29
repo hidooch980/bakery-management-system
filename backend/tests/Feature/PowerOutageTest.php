@@ -214,15 +214,46 @@ class PowerOutageTest extends TestCase
         );
     }
 
-    public function test_فروشنده_بدون_مجوز_گزارش_به_مسیرهای_خاموشی_دسترسی_ندارد(): void
+    public function test_همه_نقش‌ها_ساعت_خاموشی_را_می‌خوانند_ولی_تغییر_فقط_مدیر_است(): void
     {
-        $this->actingAs($this->seller)
-            ->getJson('/api/v1/power-outages')
-            ->assertForbidden();
+        foreach (['seller', 'shater', 'dough_maker', 'chane_gir'] as $role) {
+            $user = User::factory()->create(['is_active' => true]);
+            $user->assignRole($role);
 
-        $this->actingAs($this->seller)
-            ->putJson('/api/v1/power-outages/hidooch', ['status' => 'normal'])
-            ->assertForbidden();
+            // خواندن روی خانهٔ همهٔ نقش‌ها آزاد است؛ شناسهٔ قبض و
+            // شمارهٔ اتصال برق من به غیرمدیر فرستاده نمی‌شود.
+            $this->actingAs($user)
+                ->getJson('/api/v1/power-outages')
+                ->assertOk()
+                ->assertJsonPath('data.can_manage', false)
+                ->assertJsonPath('data.areas.0.bill_id', null)
+                ->assertJsonPath('data.areas.1.bill_id', null)
+                ->assertJsonPath('data.connection.mobile', null)
+                ->assertJsonCount(2, 'data.areas');
+
+            // تغییر وضعیت، تازه‌سازی و اتصال/قطع فقط کار مدیر است.
+            $this->actingAs($user)
+                ->putJson('/api/v1/power-outages/hidooch', ['status' => 'normal'])
+                ->assertForbidden();
+            $this->actingAs($user)
+                ->postJson('/api/v1/power-outages/refresh')
+                ->assertForbidden();
+            $this->actingAs($user)
+                ->postJson('/api/v1/power-outages/sib/refresh')
+                ->assertForbidden();
+            $this->actingAs($user)
+                ->postJson('/api/v1/power-outages/connect/send-otp', ['mobile' => '09123456789'])
+                ->assertForbidden();
+            $this->actingAs($user)
+                ->postJson('/api/v1/power-outages/disconnect')
+                ->assertForbidden();
+        }
+
+        $this->actingAs($this->admin)
+            ->getJson('/api/v1/power-outages')
+            ->assertOk()
+            ->assertJsonPath('data.can_manage', true)
+            ->assertJsonPath('data.areas.0.bill_id', '7077112309126');
     }
 
     public function test_تازه‌سازی_بدون_توکن_پیام_روشن_فارسی_برمی‌گرداند(): void

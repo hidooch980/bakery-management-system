@@ -8,6 +8,7 @@ import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
 import '../../widgets/one_task.dart';
+import '../../widgets/power_outage_card.dart';
 import '../shared/me_screen.dart';
 import '../shared/settings_screen.dart';
 
@@ -192,14 +193,26 @@ class _ChaneHomeScreenState extends State<ChaneHomeScreen> {
           ),
         ],
       ),
-      body: switch (_stage) {
-        _Stage.loading => const Center(child: CircularProgressIndicator()),
-        _Stage.nothingWaiting => _nothing(),
-        _Stage.choosing => _choose(),
-        _Stage.counting => _askCount(),
-        _Stage.extras => _extras(),
-        _Stage.done => _done(),
-      },
+      body: Column(
+        children: [
+          // ساعت خاموشی امروز و فردا برای چانه‌گیر هم؛ فقط نمایش.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: PowerOutageCard(api: widget.api, readOnly: true),
+          ),
+          Expanded(
+            child: switch (_stage) {
+              _Stage.loading =>
+                const Center(child: CircularProgressIndicator()),
+              _Stage.nothingWaiting => _nothing(),
+              _Stage.choosing => _choose(),
+              _Stage.counting => _askCount(),
+              _Stage.extras => _extras(),
+              _Stage.done => _done(),
+            },
+          ),
+        ],
+      ),
     );
   }
 
