@@ -439,7 +439,6 @@ Route::prefix('v1')->group(function () {
             Route::get('/owner-home', [OwnerHomeController::class, 'show'])
                 ->middleware('role:admin');
 
-
             Route::get('/reports/dashboard', [ReportController::class, 'dashboard']);
             Route::get('/reports/production', [ReportController::class, 'production']);
             Route::get('/reports/sales', [ReportController::class, 'sales']);
