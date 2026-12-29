@@ -418,7 +418,7 @@ Route::prefix('v1')->group(function () {
         // وضعیت و ساعت خاموشی برق مناطق (هیدوچ و سیب): خواندن برای همهٔ
         // نقش‌ها روی خانهٔ خودشان؛ تغییر وضعیت و اتصال حساب برق من فقط مدیر.
         Route::get('/power-outages', [PowerOutageController::class, 'index']);
-        Route::middleware('role:admin')->group(function () {
+        Route::middleware(['role:admin', 'permission:view-all-reports'])->group(function () {
             Route::put('/power-outages/{areaKey}', [PowerOutageController::class, 'update']);
             Route::post('/power-outages/refresh', [PowerOutageController::class, 'refresh']);
             Route::post('/power-outages/{areaKey}/refresh', [PowerOutageController::class, 'refreshArea']);
