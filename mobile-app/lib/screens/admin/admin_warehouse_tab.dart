@@ -168,22 +168,6 @@ class _AdminWarehouseTabState extends State<AdminWarehouseTab> {
                   icon: Icons.local_shipping_outlined,
                   builder: (_) => DeliveriesHistoryView(
                       api: widget.api, canComplete: true)),
-              Card(
-                margin: const EdgeInsets.only(top: 10),
-                child: ListTile(
-                  key: const ValueKey('flour-diesel-report-entry'),
-                  leading: const Icon(Icons.assessment_outlined),
-                  title: const Text('گزارش کامل آرد و گازوئیل'),
-                  subtitle: const Text('موجودی، مصرف، شیفت، هزینه هر نان و هشدارها'),
-                  trailing: const Icon(Icons.chevron_left_rounded),
-                  onTap: () => Navigator.of(context)
-                      .push(MaterialPageRoute(
-                        builder: (_) =>
-                            FlourDieselReportScreen(api: widget.api),
-                      ))
-                      .then((_) => _reload()),
-                ),
-              ),
               AdminDetailGroup(
                   title: 'سوخت و گازوئیل',
                   subtitle: 'سهمیه، باک و گردش ماهانهٔ سوخت',
@@ -300,20 +284,28 @@ class _AdminWarehouseTabState extends State<AdminWarehouseTab> {
               ReportLinksSection(
                 api: widget.api,
                 title: 'گزارش‌های انبار و تولید',
-                items: const [
+                items: [
                   ReportLinkItem(
+                    tileKey: const ValueKey('flour-diesel-report-entry'),
+                    title: 'گزارش کامل آرد و گازوئیل',
+                    subtitle: 'موجودی، مصرف، شیفت، هزینه هر نان و هشدارها',
+                    icon: Icons.assessment_outlined,
+                    pageBuilder: (_) =>
+                        FlourDieselReportScreen(api: widget.api),
+                  ),
+                  const ReportLinkItem(
                     reportKey: 'warehouse',
                     title: 'گزارش انبار',
                     subtitle: 'آرد، نمک، خمیرمایه و گازوئیل: اول دوره، ورود، خروج، آخر دوره',
                     icon: Icons.warehouse_rounded,
                   ),
-                  ReportLinkItem(
+                  const ReportLinkItem(
                     reportKey: 'yield',
                     title: 'بازده و ضایعات',
                     subtitle: 'چانه در هر کیسه در برابر فرمول، کسری، منزل، خیرات و ضایعات',
                     icon: Icons.bakery_dining_rounded,
                   ),
-                  ReportLinkItem(
+                  const ReportLinkItem(
                     reportKey: 'partners',
                     title: 'همکاران',
                     subtitle: 'آرد امانی هر همکار در بازه و صورت‌حساب با ماندهٔ در جریان',

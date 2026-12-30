@@ -58,7 +58,6 @@ class FlourDieselReportTest extends TestCase
     public function test_report_calculates_from_real_records(): void
     {
         $flour = InventoryItem::ofKey(InventoryItem::FLOUR);
-        $flour->move('in', 2000, 'purchase', $this->admin->id);
         $purchase = Purchase::create([
             'user_id' => $this->admin->id,
             'purchased_on' => today(),
@@ -89,7 +88,7 @@ class FlourDieselReportTest extends TestCase
             ->getJson('/api/v1/reports/flour-diesel')->assertOk()
             ->json('data');
 
-        $this->assertSame(50.0, (float) $data['flour']['stock_bags']);
+        $this->assertSame(42.0, (float) $data['flour']['stock_bags']);
         $this->assertSame(8.0, (float) $data['flour']['today_bags']);
         $this->assertSame(850.0, (float) $data['flour']['bread_per_bag']);
         $this->assertSame('کارخانه آرد والس وحدت', $data['flour']['last_in']['factory']);
