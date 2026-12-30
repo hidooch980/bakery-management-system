@@ -479,7 +479,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('برآورد فعلی سیستم'), findsOneWidget);
-      expect(find.text('−۴۵۴٫۵ لیتر'), findsOneWidget);
+      expect(find.text('نامشخص — سطح واقعی ثبت شود'), findsOneWidget);
       expect(find.text('مهر'), findsOneWidget);
       await _snap(tester, 'diesel-tank-app');
 

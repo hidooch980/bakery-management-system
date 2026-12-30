@@ -107,7 +107,7 @@ void main() {
     expect(server.writes.single['litres'], 400);
     expect(server.writes.single['amount'], 120000);
     expect(server.writes.single['docket_number'], 'A-123');
-    expect(find.textContaining('400 لیتر'), findsOneWidget);
+    expect(find.textContaining('۴۰۰ لیتر'), findsOneWidget);
     expect(find.textContaining('A-123'), findsOneWidget);
     expect(find.text('ثبت تحویل'), findsOneWidget);
   });
@@ -123,7 +123,7 @@ void main() {
       'docket_number': 'OLD-1',
     });
     await _show(tester, server);
-    expect(find.textContaining('250 لیتر'), findsOneWidget);
+    expect(find.textContaining('۲۵۰ لیتر'), findsOneWidget);
     expect(find.textContaining('OLD-1'), findsOneWidget);
     expect(find.text('ثبت تحویل'), findsOneWidget);
   });
