@@ -285,14 +285,6 @@ class _AdminWarehouseTabState extends State<AdminWarehouseTab> {
                 api: widget.api,
                 title: 'گزارش‌های انبار و تولید',
                 items: [
-                  ReportLinkItem(
-                    tileKey: const ValueKey('flour-diesel-report-entry'),
-                    title: 'گزارش کامل آرد و گازوئیل',
-                    subtitle: 'موجودی، مصرف، شیفت، هزینه هر نان و هشدارها',
-                    icon: Icons.assessment_outlined,
-                    pageBuilder: (_) =>
-                        FlourDieselReportScreen(api: widget.api),
-                  ),
                   const ReportLinkItem(
                     reportKey: 'warehouse',
                     title: 'گزارش انبار',
@@ -310,6 +302,14 @@ class _AdminWarehouseTabState extends State<AdminWarehouseTab> {
                     title: 'همکاران',
                     subtitle: 'آرد امانی هر همکار در بازه و صورت‌حساب با ماندهٔ در جریان',
                     icon: Icons.handshake_rounded,
+                  ),
+                  ReportLinkItem(
+                    tileKey: const ValueKey('flour-diesel-report-entry'),
+                    title: 'گزارش کامل آرد و گازوئیل',
+                    subtitle: 'موجودی، مصرف، شیفت، هزینه هر نان و هشدارها',
+                    icon: Icons.assessment_outlined,
+                    pageBuilder: (_) =>
+                        FlourDieselReportScreen(api: widget.api),
                   ),
                 ],
               ),
