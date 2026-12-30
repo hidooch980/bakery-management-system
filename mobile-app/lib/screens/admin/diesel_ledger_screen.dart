@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
+import '../../models/delivery.dart' show faNumber;
 import '../../utils/formatters.dart';
 import '../../utils/json.dart';
 import 'admin_home_screen.dart';
@@ -30,7 +31,7 @@ class _DieselLedgerScreenState extends State<DieselLedgerScreen> {
   String litres(dynamic value) {
     final number = value is num ? value : num.tryParse('$value');
     if (number == null) return 'نامشخص';
-    return '${faNumber(number, decimals: number % 1 == 0 ? 0 : 2)} لیتر';
+    return '${faNumber(number.toDouble(), decimals: number % 1 == 0 ? 0 : 2)} لیتر';
   }
 
   /// ماندهٔ باک هرگز منفی نیست؛ برآورد منفی یعنی سطح واقعی ثبت نشده.

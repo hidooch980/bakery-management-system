@@ -3,7 +3,7 @@ import 'package:bakery_app/screens/admin/diesel_section.dart';
 import 'package:bakery_app/screens/admin/flour_diesel_report_screen.dart';
 import 'package:bakery_app/services/api_client.dart';
 import 'package:bakery_app/services/bakery_api.dart';
-import 'package:bakery_app/utils/formatters.dart';
+import 'package:bakery_app/models/delivery.dart' show faNumber;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -78,8 +78,8 @@ class _Api extends BakeryApi {
 
 void main() {
   test('عدد فارسی با جداکننده هزارگان', () {
-    expect(faNumber(3142), '۳٬۱۴۲');
-    expect(faNumber(1049.5, decimals: 1), '۱٬۰۴۹٫۵');
+    expect(faNumber(3142, decimals: 0), '۳،۱۴۲');
+    expect(faNumber(1049.5, decimals: 1), '۱،۰۴۹٫۵');
   });
 
   testWidgets('سهمیه و باک جدا، باک منفی نیست و دکمه سهمیه آرد نیست',

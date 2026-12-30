@@ -4,6 +4,7 @@ import '../../models/quota_and_advance.dart';
 import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
+import '../../models/delivery.dart' show faNumber;
 import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
 import 'admin_home_screen.dart';
@@ -226,7 +227,7 @@ class _DieselSectionState extends State<DieselSection> {
                 label: 'تحویل بعدی',
                 value: quota.tankDaysLeft == 0
                     ? 'همین حالا هماهنگ شود'
-                    : 'حدود ${faNumber(quota.tankDaysLeft!)} روز دیگر'
+                    : 'حدود ${faNumber(quota.tankDaysLeft!.toDouble(), decimals: 0)} روز دیگر'
                         '${quota.nextDeliveryLabel == null ? '' : ' (${persianDigits(quota.nextDeliveryLabel!)})'}',
               ),
             if (quota.realLitresPerBag != null)
@@ -298,7 +299,7 @@ class _DieselSectionState extends State<DieselSection> {
                 AdminRow(
                   label: 'جمع تحویل ماه',
                   value: '${_litres(quota.deliveryMonthLitres!)} لیتر'
-                      '${quota.deliveryMonthCount == null ? '' : ' • ${faNumber(quota.deliveryMonthCount!)} تحویل'}'
+                      '${quota.deliveryMonthCount == null ? '' : ' • ${faNumber(quota.deliveryMonthCount!.toDouble(), decimals: 0)} تحویل'}'
                       '${quota.deliveryMonthAvgPrice == null ? '' : ' • میانگین هر لیتر ${faNumber(quota.deliveryMonthAvgPrice!)}'}',
                 ),
               for (final delivery in deliveries.take(6))
@@ -320,7 +321,7 @@ class _DieselSectionState extends State<DieselSection> {
   static String _litres(double value) {
     final safe = value < 0 ? 0.0 : value;
     return safe == safe.roundToDouble()
-        ? faNumber(safe)
+        ? faNumber(safe, decimals: 0)
         : faNumber(safe, decimals: 1);
   }
 
@@ -375,7 +376,7 @@ class _QuotaMeter extends StatelessWidget {
         Text(
           quota.isOverdrawn
               ? 'سهمیه این ماه تمام شده'
-              : '${faNumber(quota.usedPercent.round())}٪ مصرف شده',
+              : '${faNumber(quota.usedPercent.roundToDouble(), decimals: 0)}٪ مصرف شده',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: wordsColour,
                 fontWeight: FontWeight.w700,

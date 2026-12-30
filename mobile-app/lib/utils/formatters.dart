@@ -43,20 +43,6 @@ String persianDigits(String value) {
       RegExp(r'[0-9]'), (m) => persian[int.parse(m.group(0)!)]);
 }
 
-/// عدد نمایشی فارسی با جداکنندهٔ هزارگان: «۳٬۱۴۲» و «۱٬۰۴۹٫۵».
-String faNumber(num value, {int decimals = 0}) {
-  final fixed = value.abs().toStringAsFixed(decimals);
-  final parts = fixed.split('.');
-  final digits = parts[0];
-  final buf = StringBuffer();
-  for (var i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) buf.write('٬');
-    buf.write(digits[i]);
-  }
-  final fraction = parts.length > 1 ? '٫${parts[1]}' : '';
-  return persianDigits('${value < 0 ? '−' : ''}$buf$fraction');
-}
-
 /// «مدت کار»: «۸ ساعت و ۱۵ دقیقه»، «۸ ساعت»، «۴۵ دقیقه».
 String workedDuration(int minutes) {
   final safe = minutes < 0 ? 0 : minutes;

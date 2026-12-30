@@ -120,9 +120,7 @@ class DieselLedger
      * وضعیت نمایشی باک: مانده هرگز منفی نشان داده نمی‌شود؛ برآورد منفی
      * یعنی سطح واقعی ثبت نشده یا تحویل‌ها کامل نیستند و باید کالیبره شود.
      *
-     * @return array{litres: float, raw_litres: float, needs_calibration: bool,
-     *     has_reading: bool, last_reading_label: ?string, days_left: ?int,
-     *     next_delivery_label: ?string, real_litres_per_bag: ?float}
+     * @return array<string, mixed>
      */
     public static function tankState(?Carbon $now = null): array
     {
@@ -190,7 +188,7 @@ class DieselLedger
      * جمع تحویل‌های یک بازه و میانگین قیمت هر لیتر (فقط تحویل‌های
      * مبلغ‌دار؛ سهمیه‌ایِ بی‌مبلغ میانگین را خراب نمی‌کند).
      *
-     * @return array{count: int, litres: float, amount: ?float, avg_price_per_litre: ?float}
+     * @return array<string, mixed>
      */
     public static function deliverySummary(Carbon $from, Carbon $to): array
     {

@@ -27,7 +27,6 @@ class FlourDieselReport extends Report
         return 'view-all-reports';
     }
 
-
     public static function build(ReportPeriod $period, bool $compare = true, array $options = []): array
     {
         $d = FlourDieselReportData::build(null, $period);
