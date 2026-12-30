@@ -33,8 +33,12 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
     _data = widget.api.flourDieselReport(_query);
   }
 
-  void _reload() =>
-      setState(() => _data = widget.api.flourDieselReport(_query));
+  void _reload() {
+    final data = widget.api.flourDieselReport(_query);
+    setState(() {
+      _data = data;
+    });
+  }
 
   String _ymd(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -139,7 +143,7 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
         physics: const NeverScrollableScrollPhysics(),
         mainAxisSpacing: 10,
         crossAxisSpacing: 10,
-        childAspectRatio: 1.55,
+        childAspectRatio: 1.25,
         children: [
           for (final (label, value, sub) in items)
             Card(
@@ -153,11 +157,15 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
                     Text(label,
                         style: Theme.of(context).textTheme.bodySmall),
                     const SizedBox(height: 4),
-                    Text(value,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleLarge
-                            ?.copyWith(fontWeight: FontWeight.bold)),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(value,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleLarge
+                              ?.copyWith(fontWeight: FontWeight.bold)),
+                    ),
                     if (sub != null)
                       Text(sub,
                           style: Theme.of(context).textTheme.bodySmall),
@@ -258,10 +266,16 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
             const Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('آرد (کیسه)',
-                    style: TextStyle(color: AppColors.signal)),
-                Text('گازوئیل (لیتر)',
-                    style: TextStyle(color: AppColors.info)),
+                Flexible(
+                  child: Text('آرد (کیسه)',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: AppColors.signal)),
+                ),
+                Flexible(
+                  child: Text('گازوئیل (لیتر)',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: AppColors.info)),
+                ),
               ],
             ),
             const SizedBox(height: 12),

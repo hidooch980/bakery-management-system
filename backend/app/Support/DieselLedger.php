@@ -65,7 +65,11 @@ class DieselLedger
     {
         $reading = self::lastReading($at);
         if (! $reading) {
-            return self::tankOpening($at)['litres'];
+            // گردش کامل تا همین لحظه، تحویل و پخت امروز هم داخلش است.
+            $deliveredAll = (float) DieselDelivery::query()
+                ->where('received_on', '<=', $at->toDateString())->sum('litres');
+
+            return round($deliveredAll - self::consumedBetween(null, $at), 2);
         }
 
         $since = $reading->measured_at->copy();
@@ -75,18 +79,27 @@ class DieselLedger
             ->where('received_on', '<=', $at->toDateString())
             ->sum('litres');
 
+        return round((float) $reading->litres + $delivered
+            - self::consumedBetween($since, $at), 2);
+    }
+
+    /** مصرف تخمینی پخت در بازه، با نرخ هر ماه. */
+    private static function consumedBetween(?Carbon $after, Carbon $until): float
+    {
         $rates = DieselAllocation::query()->orderBy('month_start')->orderBy('id')->get()
             ->mapWithKeys(fn ($q) => [Jalali::format($q->month_start, 'Y/m') => $q->litres_per_bag]);
         $default = DieselAllocation::rateInForce();
         $consumed = 0.0;
-        $days = DoughEntry::query()->where('created_at', '>', $since)->where('created_at', '<=', $at)
+        $days = DoughEntry::query()
+            ->when($after, fn ($q) => $q->where('created_at', '>', $after))
+            ->where('created_at', '<=', $until)
             ->selectRaw('DATE(created_at) as day, SUM(bag_count) as bags')->groupByRaw('DATE(created_at)')->get();
         foreach ($days as $day) {
             $key = Jalali::format(FlourAllocation::monthStartFor(Carbon::parse($day->day)), 'Y/m');
             $consumed += round((float) $day->bags * (float) ($rates[$key] ?? $default), 2);
         }
 
-        return round((float) $reading->litres + $delivered - $consumed, 2);
+        return $consumed;
     }
 
     /**

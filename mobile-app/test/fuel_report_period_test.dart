@@ -93,7 +93,7 @@ void main() {
 
     expect(find.text('سهمیه — قابل دریافت از انبار سوخت'), findsOneWidget);
     expect(find.text('باک — سوخت داخل نانوایی'), findsOneWidget);
-    expect(find.text('۳٬۱۴۲ لیتر'), findsWidgets);
+    expect(find.text('۳،۱۴۲ لیتر'), findsWidgets);
     expect(find.text('نامشخص — سطح واقعی ثبت شود'), findsOneWidget);
     expect(find.textContaining('1049'), findsNothing);
     expect(find.textContaining('۱۰۴۹'), findsNothing);
