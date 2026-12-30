@@ -116,6 +116,99 @@ class DieselLedger
         return ['litres' => $current, 'since' => $since];
     }
 
+    /**
+     * وضعیت نمایشی باک: مانده هرگز منفی نشان داده نمی‌شود؛ برآورد منفی
+     * یعنی سطح واقعی ثبت نشده یا تحویل‌ها کامل نیستند و باید کالیبره شود.
+     *
+     * @return array{litres: float, raw_litres: float, needs_calibration: bool,
+     *     has_reading: bool, last_reading_label: ?string, days_left: ?int,
+     *     next_delivery_label: ?string, real_litres_per_bag: ?float}
+     */
+    public static function tankState(?Carbon $now = null): array
+    {
+        $now = ($now ?? now())->copy();
+        $raw = self::tankAt($now);
+        $reading = self::lastReading($now);
+        $litres = max(0.0, $raw);
+
+        // میانگین مصرف روزانهٔ ۱۴ روز اخیر، برای «چند روز دیگر تمام می‌شود».
+        $bags14 = (float) DoughEntry::query()
+            ->whereBetween('created_at', [$now->copy()->subDays(13)->startOfDay(), $now])
+            ->sum('bag_count');
+        $avgDaily = $bags14 > 0
+            ? $bags14 * (float) DieselAllocation::rateInForce() / 14
+            : null;
+        $daysLeft = $raw <= 0 ? 0
+            : ($avgDaily ? (int) floor($litres / $avgDaily) : null);
+
+        return [
+            'litres' => round($litres, 2),
+            'raw_litres' => round($raw, 2),
+            'needs_calibration' => $raw < 0,
+            'has_reading' => $reading !== null,
+            'last_reading_label' => $reading ? AppCalendar::date($reading->measured_at) : null,
+            'days_left' => $daysLeft,
+            'next_delivery_label' => $daysLeft !== null
+                ? AppCalendar::date($now->copy()->addDays($daysLeft)) : null,
+            'real_litres_per_bag' => self::realLitresPerBag(),
+        ];
+    }
+
+    /**
+     * مصرف واقعی هر کیسه از دو اندازه‌گیری واقعی باک: سوختِ بین دو
+     * اندازه‌گیری (سطح اول + تحویل‌ها − سطح دوم) تقسیم بر کیسه‌های همان
+     * بازه. بدون دو اندازه‌گیری یا کیسه، null — عدد ساخته نمی‌شود.
+     */
+    public static function realLitresPerBag(): ?float
+    {
+        if (! Schema::hasTable('diesel_tank_readings')) {
+            return null;
+        }
+        $readings = DieselTankReading::query()
+            ->orderByDesc('measured_at')->orderByDesc('id')->limit(2)->get();
+        if ($readings->count() < 2) {
+            return null;
+        }
+        [$latest, $previous] = [$readings[0], $readings[1]];
+        $delivered = (float) DieselDelivery::query()
+            ->where('received_on', '>', $previous->measured_at->toDateString())
+            ->where('received_on', '<=', $latest->measured_at->toDateString())
+            ->sum('litres');
+        $bags = (float) DoughEntry::query()
+            ->where('created_at', '>', $previous->measured_at)
+            ->where('created_at', '<=', $latest->measured_at)
+            ->sum('bag_count');
+        $burned = (float) $previous->litres + $delivered - (float) $latest->litres;
+        if ($bags <= 0 || $burned <= 0) {
+            return null;
+        }
+
+        return round($burned / $bags, 2);
+    }
+
+    /**
+     * جمع تحویل‌های یک بازه و میانگین قیمت هر لیتر (فقط تحویل‌های
+     * مبلغ‌دار؛ سهمیه‌ایِ بی‌مبلغ میانگین را خراب نمی‌کند).
+     *
+     * @return array{count: int, litres: float, amount: ?float, avg_price_per_litre: ?float}
+     */
+    public static function deliverySummary(Carbon $from, Carbon $to): array
+    {
+        $rows = DieselDelivery::query()
+            ->whereBetween('received_on', [$from->toDateString(), $to->toDateString()])
+            ->get(['litres', 'amount']);
+        $paid = $rows->filter(fn ($d) => (float) ($d->amount ?? 0) > 0 && (float) $d->litres > 0);
+        $paidLitres = (float) $paid->sum('litres');
+        $amount = (float) $paid->sum('amount');
+
+        return [
+            'count' => $rows->count(),
+            'litres' => round((float) $rows->sum('litres'), 2),
+            'amount' => $amount > 0 ? round($amount) : null,
+            'avg_price_per_litre' => $paidLitres > 0 ? round($amount / $paidLitres) : null,
+        ];
+    }
+
     public static function tankOpening(Carbon $from): array
     {
         // اندازه‌گیری واقعی، اگر پیش از این لحظه ثبت شده، مبنای برآورد است.

@@ -100,12 +100,14 @@ class ReportDocScreen extends StatefulWidget {
     required this.reportKey,
     required this.title,
     this.ignoresPeriod = false,
+    this.initialQuery,
   });
 
   final BakeryApi api;
   final String reportKey;
   final String title;
   final bool ignoresPeriod;
+  final Map<String, dynamic>? initialQuery;
 
   @override
   State<ReportDocScreen> createState() => _ReportDocScreenState();
@@ -122,6 +124,9 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialQuery != null) {
+      _query = Map<String, dynamic>.from(widget.initialQuery!);
+    }
     _doc = _load();
   }
 

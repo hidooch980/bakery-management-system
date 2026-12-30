@@ -130,7 +130,7 @@ class MoneyAtAGlance extends BaseWidget
                 ->color('gray');
         }
 
-        return Stat::make('گازوئیل در باک', number_format($quota->in_tank_litres, 0).' لیتر')
+        return Stat::make('گازوئیل در باک', number_format(max(0, $quota->in_tank_litres), 0).' لیتر')
             ->description(number_format($quota->remaining_litres, 0)
                 .' لیتر از سهمیه دوره مانده')
             ->descriptionIcon('heroicon-m-fire')

@@ -16,7 +16,7 @@ return [
     'name' => env('APP_NAME', 'Laravel'),
 
     // نسخهٔ سامانه؛ با هر انتشار در docs/CHANGELOG.fa.md یکی است.
-    'version' => env('APP_VERSION', '5.56.13'),
+    'version' => env('APP_VERSION', '5.56.14'),
 
     /*
     |--------------------------------------------------------------------------

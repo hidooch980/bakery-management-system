@@ -9,6 +9,7 @@ use App\Models\FlourAllocation;
 use App\Models\InventoryItem;
 use App\Models\Purchase;
 use App\Models\Sale;
+use App\Support\Reports\ReportPeriod;
 use Illuminate\Support\Carbon;
 
 /**
@@ -20,7 +21,7 @@ use Illuminate\Support\Carbon;
  */
 class FlourDieselReportData
 {
-    public static function build(?Carbon $now = null): array
+    public static function build(?Carbon $now = null, ?ReportPeriod $period = null): array
     {
         $now = ($now ?? now())->copy();
         $today = $now->copy()->startOfDay();
@@ -53,11 +54,11 @@ class FlourDieselReportData
         $dieselToday = round($bagsToday * $rate, 2);
         $dieselMonth = round($bagsMonth * $rate, 2);
         $dieselPrevSame = round($bagsPrevSame * $rate, 2);
-        $tank = DieselLedger::tankAt($now);
+        $tankState = DieselLedger::tankState($now);
+        $tank = $tankState['litres'];
         $daysElapsed = $elapsedDays + 1;
         $avgDailyDiesel = $dieselMonth > 0 ? $dieselMonth / $daysElapsed : null;
-        $tankDaysLeft = $avgDailyDiesel && $tank > 0
-            ? (int) floor($tank / $avgDailyDiesel) : null;
+        $tankDaysLeft = $tankState['days_left'];
 
         // آخرین ورود آرد: خرید ثبت‌شده با کارخانه و قیمت؛ نبودش یعنی ثبت نشده.
         $lastPurchase = Purchase::query()
@@ -147,16 +148,93 @@ class FlourDieselReportData
         if ($stockBags !== null && $stockBags < $lowBags) {
             $alerts[] = 'موجودی آرد زیر '.(int) $lowBags.' کیسه است؛ برای ورود بعدی اقدام شود.';
         }
-        if ($tank < 0) {
-            $alerts[] = 'برآورد باک گازوئیل منفی است؛ سطح واقعی باک ثبت شود.';
+        if ($tankState['needs_calibration']) {
+            $alerts[] = 'ماندهٔ باک با ثبت‌ها نمی‌خواند؛ سطح واقعی باک را ثبت کنید تا مبنا درست شود.';
         } elseif ($tankDaysLeft !== null && $tankDaysLeft <= 7) {
-            $alerts[] = 'گازوئیل رو به اتمام است؛ حدود '.$tankDaysLeft.' روز دیگر تمام می‌شود.';
+            $alerts[] = 'گازوئیل رو به اتمام است؛ حدود '.$tankDaysLeft.' روز دیگر'
+                .($tankState['next_delivery_label'] ? ' ('.$tankState['next_delivery_label'].')' : '')
+                .' تمام می‌شود؛ تحویل بعدی را هماهنگ کنید.';
         }
         if ($abnormal) {
             $alerts[] = 'مصرف گازوئیل امروز از میانگین روزهای قبل بالاتر است.';
         }
 
         $quotaRemainingKg = FlourQuota::remainingKg();
+
+        // سهمیه و باک دو ماندهٔ جدا هستند و جدا گزارش می‌شوند.
+        $allocation = DieselAllocation::current();
+        $monthDeliveries = DieselLedger::deliverySummary($monthStart, $now);
+
+        // گزارش دوره‌ای: روز، ماه شمسی یا بازهٔ انتخابی — هر دو آرد و گازوئیل.
+        $period ??= ReportPeriod::of(ReportPeriod::MONTH, $now);
+        $pFrom = $period->from->copy();
+        $pTo = $period->to->copy()->min($now->copy()->endOfDay());
+        if ($pTo->lt($pFrom)) {
+            $pTo = $pFrom->copy()->endOfDay();
+        }
+        $pBags = $bagsBetween($pFrom, $pTo);
+        $pBread = $breadBetween($pFrom, $pTo);
+        $pPurchases = Purchase::query()
+            ->whereBetween('purchased_on', [$pFrom->toDateString(), $pTo->toDateString()])
+            ->whereHas('items', fn ($q) => $q->where('inventory_item_id', $flour->id))
+            ->with(['items' => fn ($q) => $q->where('inventory_item_id', $flour->id)])
+            ->get();
+        $pFlourInBags = 0.0;
+        $pFlourInKg = 0.0;
+        $pFlourInAmount = 0.0;
+        foreach ($pPurchases as $purchase) {
+            foreach ($purchase->items as $item) {
+                $itemBags = (float) ($item->bags ?? 0);
+                $itemKg = (float) ($item->quantity_kg ?? 0);
+                if ($itemBags <= 0 && $itemKg > 0 && $bagWeight > 0) {
+                    $itemBags = round($itemKg / $bagWeight, 2);
+                }
+                if ($itemKg <= 0 && $itemBags > 0 && $bagWeight > 0) {
+                    $itemKg = round($itemBags * $bagWeight, 2);
+                }
+                $pFlourInBags += $itemBags;
+                $pFlourInKg += $itemKg;
+                $pFlourInAmount += (float) ($item->amount ?? 0);
+            }
+        }
+        $pDeliveries = DieselLedger::deliverySummary($pFrom, $pTo);
+        $pSeries = [];
+        $cursor = $pFrom->copy()->startOfDay();
+        $lastDay = $pTo->copy()->startOfDay();
+        while ($cursor->lte($lastDay) && count($pSeries) < 92) {
+            $dayBags = $bagsBetween($cursor, $cursor->copy()->endOfDay());
+            $pSeries[] = [
+                'date_label' => AppCalendar::date($cursor),
+                'weekday' => Jalali::format($cursor, 'l'),
+                'flour_bags' => $dayBags,
+                'flour_kg' => round($dayBags * $bagWeight, 2),
+                'bread' => $breadBetween($cursor, $cursor->copy()->endOfDay()),
+                'diesel_litres' => round($dayBags * $rate, 2),
+            ];
+            $cursor->addDay();
+        }
+        $periodData = [
+            'kind' => $period->kind,
+            'kind_label' => ReportPeriod::KINDS[$period->kind] ?? $period->kind,
+            'label' => $period->label(),
+            'from_label' => AppCalendar::date($pFrom),
+            'to_label' => AppCalendar::date($pTo),
+            'days' => $period->days(),
+            'flour_bags' => $pBags,
+            'flour_kg' => round($pBags * $bagWeight, 2),
+            'flour_in_bags' => round($pFlourInBags, 2),
+            'flour_in_kg' => round($pFlourInKg, 2),
+            'flour_in_amount' => $pFlourInAmount > 0 ? round($pFlourInAmount) : null,
+            'bread' => $pBread,
+            'bread_per_bag' => $pBags > 0 && $pBread > 0 ? round($pBread / $pBags, 1) : null,
+            'diesel_litres' => round($pBags * $rate, 2),
+            'diesel_delivered_litres' => $pDeliveries['litres'],
+            'diesel_deliveries_count' => $pDeliveries['count'],
+            'diesel_amount' => $pDeliveries['amount'],
+            'diesel_avg_price_per_litre' => $pDeliveries['avg_price_per_litre'],
+            'series' => $pSeries,
+            'series_truncated' => $cursor->lte($lastDay),
+        ];
 
         return [
             'date_label' => AppCalendar::date($now),
@@ -183,7 +261,18 @@ class FlourDieselReportData
             ],
             'diesel' => [
                 'tank_litres' => $tank,
+                'tank_needs_calibration' => $tankState['needs_calibration'],
+                'tank_has_reading' => $tankState['has_reading'],
+                'tank_last_reading_label' => $tankState['last_reading_label'],
                 'tank_days_left' => $tankDaysLeft,
+                'next_delivery_label' => $tankState['next_delivery_label'],
+                'real_litres_per_bag' => $tankState['real_litres_per_bag'],
+                'quota_remaining_litres' => $allocation ? round((float) $allocation->remaining_litres, 2) : null,
+                'quota_delivered_litres' => $allocation ? round((float) $allocation->delivered_litres, 2) : null,
+                'delivery_month_count' => $monthDeliveries['count'],
+                'delivery_month_litres' => $monthDeliveries['litres'],
+                'delivery_month_amount' => $monthDeliveries['amount'],
+                'delivery_month_avg_price' => $monthDeliveries['avg_price_per_litre'],
                 'today_litres' => $dieselToday,
                 'month_litres' => $dieselMonth,
                 'month_daily_avg' => $avgDailyDiesel ? round($avgDailyDiesel, 1) : null,
@@ -198,6 +287,7 @@ class FlourDieselReportData
                 'abnormal_today' => $abnormal,
                 'cost_per_bread' => $dieselCostPerBread,
             ],
+            'period' => $periodData,
             'cost_per_bread' => $costPerBread,
             'profit_per_bag' => $profitPerBag,
             'series_7_days' => $series,

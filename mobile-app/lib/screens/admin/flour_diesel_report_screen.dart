@@ -5,6 +5,7 @@ import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../utils/json.dart';
 import '../../widgets/common.dart';
+import '../../widgets/jalali_date_range.dart';
 import '../shared/purchase_sheet.dart';
 import 'reports/report_doc_screen.dart';
 
@@ -23,14 +24,42 @@ class FlourDieselReportScreen extends StatefulWidget {
 class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
   late Future<Map<String, dynamic>> _data;
   int _tab = 0;
+  String _periodKind = 'month';
+  Map<String, dynamic> _query = const {'kind': 'month'};
 
   @override
   void initState() {
     super.initState();
-    _data = widget.api.flourDieselReport();
+    _data = widget.api.flourDieselReport(_query);
   }
 
-  void _reload() => setState(() => _data = widget.api.flourDieselReport());
+  void _reload() =>
+      setState(() => _data = widget.api.flourDieselReport(_query));
+
+  String _ymd(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Future<void> _pickPeriod(String kind) async {
+    if (kind == 'custom') {
+      final now = DateTime.now();
+      final from = await pickJalaliDay(context,
+          title: 'از تاریخ', initial: now.subtract(const Duration(days: 30)));
+      if (from == null || !mounted) return;
+      final to = await pickJalaliDay(context,
+          title: 'تا تاریخ', initial: now, first: from);
+      if (to == null || !mounted) return;
+      setState(() {
+        _periodKind = kind;
+        _query = {'kind': 'custom', 'from': _ymd(from), 'to': _ymd(to)};
+      });
+    } else {
+      setState(() {
+        _periodKind = kind;
+        _query = {'kind': kind, 'anchor': _ymd(DateTime.now())};
+      });
+    }
+    _reload();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +82,16 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
               children: [
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'day', label: Text('امروز')),
+                    ButtonSegment(value: 'month', label: Text('این ماه')),
+                    ButtonSegment(value: 'custom', label: Text('بازه انتخابی')),
+                  ],
+                  selected: {_periodKind},
+                  onSelectionChanged: (sel) => _pickPeriod(sel.first),
+                ),
+                const SizedBox(height: 10),
                 SegmentedButton<int>(
                   segments: const [
                     ButtonSegment(value: 0, label: Text('یک‌نگاه')),
@@ -163,13 +202,33 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
                 api: widget.api,
                 reportKey: 'flour-diesel',
                 title: 'گزارش کامل آرد و گازوئیل',
-                ignoresPeriod: true,
+                initialQuery: _query,
               ),
             )),
             child: const Text('خروجی اکسل / چاپ'),
           ),
         ),
       ]);
+
+  List<Widget> _periodSummary(Map<String, dynamic> d) {
+    final per = _m(d, 'period');
+    if (per.isEmpty) return const [];
+    return [
+      const SizedBox(height: 18),
+      Text('دورهٔ انتخابی — ${persianDigits('${per['label'] ?? ''}')}',
+          style: Theme.of(context).textTheme.titleMedium),
+      _row('مصرف آرد دوره',
+          '${_n(per['flour_bags'])} کیسه • ${_n(per['flour_kg'])} کیلوگرم'),
+      _row('ورود آرد دوره',
+          '${_n(per['flour_in_bags'])} کیسه • ${_n(per['flour_in_kg'])} کیلوگرم'),
+      _row('نان دوره', '${_n(per['bread'])} نان'),
+      _row('مصرف گازوئیل دوره', '${_n(per['diesel_litres'])} لیتر'),
+      _row('تحویل گازوئیل دوره',
+          '${_n(per['diesel_delivered_litres'])} لیتر • ${_n(per['diesel_deliveries_count'])} تحویل'),
+      _row('میانگین قیمت هر لیتر دوره',
+          _money(per['diesel_avg_price_per_litre'])),
+    ];
+  }
 
   List<Widget> _manager(Map<String, dynamic> d) {
     final f = _m(d, 'flour');
@@ -245,6 +304,7 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
       _row('سود هر کیسه آرد', _money(d['profit_per_bag'])),
       _row('مصرف گازوئیل هر ۱٬۰۰۰ نان',
           g['per_1000_bread'] is num ? '${_n(g['per_1000_bread'], dec: 1)} لیتر' : 'ثبت نشده'),
+      ..._periodSummary(d),
       const SizedBox(height: 16),
       _exportButtons(),
     ];
@@ -302,6 +362,7 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
       Text('هزینه و سود', style: Theme.of(context).textTheme.titleMedium),
       _row('هزینه آرد هر نان', _money(f['cost_per_bread'])),
       _row('سود هر کیسه آرد', _money(f['profit_per_bag'])),
+      ..._periodSummary(d),
       const SizedBox(height: 16),
       Row(children: [
         Expanded(
@@ -341,8 +402,15 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
             'صبح ${_n(g['shift_morning_litres'])} • عصر ${_n(g['shift_evening_litres'])}'),
         ('مصرف این ماه', '${_n(g['month_litres'])} لیتر',
             g['month_daily_avg'] is num ? 'میانگین روزی ${_n(g['month_daily_avg'])} لیتر' : null),
-        ('موجودی مخزن', '${_n(g['tank_litres'])} لیتر',
-            g['tank_days_left'] is num ? 'حدود ${_n(g['tank_days_left'])} روز دیگر' : 'برآورد'),
+        ('موجودی مخزن (باک)',
+            g['tank_needs_calibration'] == true
+                ? 'نامشخص'
+                : '${_n(g['tank_litres'])} لیتر',
+            g['tank_needs_calibration'] == true
+                ? 'سطح واقعی ثبت شود'
+                : g['tank_days_left'] is num
+                    ? 'حدود ${_n(g['tank_days_left'])} روز دیگر'
+                    : 'برآورد'),
         ('مصرف هر کیسه آرد', '${_n(g['litres_per_bag'], dec: 1)} لیتر',
             g['per_1000_bread'] is num ? 'هر ۱٬۰۰۰ نان: ${_n(g['per_1000_bread'], dec: 1)} لیتر' : null),
       ]),
@@ -358,6 +426,28 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
               ? '${_n(vs.abs(), dec: 1)}٪ ${vs < 0 ? 'کمتر' : 'بیشتر'}'
               : 'ثبت نشده'),
       _row('مصرف غیرعادی', g['abnormal_today'] == true ? 'دیده شد' : 'دیده نشد'),
+      const SizedBox(height: 18),
+      Text('سهمیه و باک — دو ماندهٔ جدا',
+          style: Theme.of(context).textTheme.titleMedium),
+      _row('ماندهٔ سهمیهٔ قابل دریافت',
+          g['quota_remaining_litres'] is num ? '${_n(g['quota_remaining_litres'])} لیتر' : 'ثبت نشده'),
+      _row('ماندهٔ باک',
+          g['tank_needs_calibration'] == true
+              ? 'نامشخص — سطح واقعی ثبت شود'
+              : '${_n(g['tank_litres'])} لیتر'),
+      _row('تحویل بعدی تا',
+          g['next_delivery_label'] == null
+              ? 'ثبت نشده'
+              : persianDigits('${g['next_delivery_label']}')),
+      _row('مصرف واقعی هر کیسه (از سطح باک)',
+          g['real_litres_per_bag'] is num
+              ? '${_n(g['real_litres_per_bag'], dec: 2)} لیتر • نرخ سهمیه ${_n(g['litres_per_bag'], dec: 1)} لیتر'
+              : 'با دو ثبت سطح واقعی حساب می‌شود'),
+      _row('جمع تحویل این ماه',
+          '${_n(g['delivery_month_litres'])} لیتر • ${_n(g['delivery_month_count'])} تحویل'),
+      _row('میانگین قیمت هر لیتر این ماه',
+          _money(g['delivery_month_avg_price'])),
+      ..._periodSummary(d),
       const SizedBox(height: 16),
       Row(children: [
         Expanded(

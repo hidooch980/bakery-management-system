@@ -15,6 +15,14 @@ class DieselQuota {
     this.derivationLabel,
     this.openingQuotaLitres,
     this.openingTankLitres,
+    this.openingTankNeedsCalibration = false,
+    this.tankNeedsCalibration = false,
+    this.tankDaysLeft,
+    this.nextDeliveryLabel,
+    this.realLitresPerBag,
+    this.deliveryMonthCount,
+    this.deliveryMonthLitres,
+    this.deliveryMonthAvgPrice,
   });
 
   factory DieselQuota.fromJson(Map<String, dynamic> json) => DieselQuota(
@@ -34,6 +42,21 @@ class DieselQuota {
             ? null
             : _d(json['litres_per_bag']),
         derivationLabel: json['derivation_label'] as String?,
+        openingTankNeedsCalibration:
+            json['opening_tank_needs_calibration'] as bool? ?? false,
+        tankNeedsCalibration: json['tank_needs_calibration'] as bool? ?? false,
+        tankDaysLeft: (json['tank_days_left'] as num?)?.toInt(),
+        nextDeliveryLabel: json['next_delivery_label'] as String?,
+        realLitresPerBag: json['real_litres_per_bag'] == null
+            ? null
+            : _d(json['real_litres_per_bag']),
+        deliveryMonthCount: (json['delivery_month_count'] as num?)?.toInt(),
+        deliveryMonthLitres: json['delivery_month_litres'] == null
+            ? null
+            : _d(json['delivery_month_litres']),
+        deliveryMonthAvgPrice: json['delivery_month_avg_price'] == null
+            ? null
+            : _d(json['delivery_month_avg_price']),
       );
 
   final double? openingQuotaLitres;
@@ -65,6 +88,19 @@ class DieselQuota {
 
   /// How the figure was arrived at, in words — "343 کیسه × 6.5 لیتر".
   final String? derivationLabel;
+
+  /// برآورد باک با ثبت‌ها نمی‌خواند؛ سطح واقعی باید ثبت شود. ماندهٔ
+  /// نمایشی در این حالت صفر/نامشخص است، هرگز منفی.
+  final bool openingTankNeedsCalibration;
+  final bool tankNeedsCalibration;
+  final int? tankDaysLeft;
+  final String? nextDeliveryLabel;
+
+  /// مصرف واقعی هر کیسه از دو اندازه‌گیری سطح باک، در برابر نرخ سهمیه.
+  final double? realLitresPerBag;
+  final int? deliveryMonthCount;
+  final double? deliveryMonthLitres;
+  final double? deliveryMonthAvgPrice;
 }
 
 /// A tanker's worth of diesel arriving.

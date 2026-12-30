@@ -175,13 +175,21 @@ class QuotaController extends Controller
             return null;
         }
 
+        // ماندهٔ باک هرگز منفی نمایش داده نمی‌شود؛ برآورد منفی یعنی سطح
+        // واقعی ثبت نشده و اپ باید ثبت سطح واقعی را بخواهد.
+        $openingTank = DieselLedger::tankOpening($d->quotaRange()[0])['litres'];
+        $tank = DieselLedger::tankState();
+        [$rangeFrom, $rangeTo] = $d->quotaRange();
+        $deliveries = DieselLedger::deliverySummary($rangeFrom, $rangeTo);
+
         return [
             'id' => $d->id,
             'month_label' => $d->month_label,
             'total_litres' => (float) $d->total_litres,
             'carryover_litres' => (float) $d->carryover_litres,
             'opening_quota_litres' => DieselLedger::quotaOpening($d->quotaRange()[0], $d),
-            'opening_tank_litres' => DieselLedger::tankOpening($d->quotaRange()[0])['litres'],
+            'opening_tank_litres' => max(0.0, $openingTank),
+            'opening_tank_needs_calibration' => $openingTank < 0,
             'available_litres' => $d->available_litres,
             'delivered_litres' => $d->delivered_litres,
             'remaining_litres' => $d->remaining_litres,
@@ -189,8 +197,18 @@ class QuotaController extends Controller
             // a different question from what the depot will still issue.
             'consumed_litres' => $d->consumed_litres,
             'bags_baked' => $d->bags_baked,
-            'in_tank_litres' => $d->in_tank_litres,
-            'is_tank_empty' => $d->is_tank_empty,
+            'in_tank_litres' => $tank['litres'],
+            'is_tank_empty' => $tank['litres'] <= 0,
+            'tank_needs_calibration' => $tank['needs_calibration'],
+            'tank_has_reading' => $tank['has_reading'],
+            'tank_last_reading_label' => $tank['last_reading_label'],
+            'tank_days_left' => $tank['days_left'],
+            'next_delivery_label' => $tank['next_delivery_label'],
+            'real_litres_per_bag' => $tank['real_litres_per_bag'],
+            'delivery_month_count' => $deliveries['count'],
+            'delivery_month_litres' => $deliveries['litres'],
+            'delivery_month_amount' => $deliveries['amount'],
+            'delivery_month_avg_price' => $deliveries['avg_price_per_litre'],
             'litres_per_bag' => $d->litres_per_bag === null ? null : (float) $d->litres_per_bag,
             'derivation_label' => $d->derivation_label,
             'used_percent' => $d->used_percent,
