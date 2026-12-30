@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
+import '../../utils/json.dart';
 import '../../widgets/common.dart';
 import '../shared/purchase_sheet.dart';
 import 'reports/report_doc_screen.dart';
@@ -74,7 +75,7 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
   }
 
   Map<String, dynamic> _m(Map<String, dynamic> d, String k) =>
-      (d[k] as Map?)?.cast<String, dynamic>() ?? const {};
+      keyedGroup(d[k]);
 
   String _n(dynamic v, {int dec = 0}) =>
       v is num ? persianDigits(_group(v, dec)) : 'ثبت نشده';
@@ -129,7 +130,7 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
       );
 
   Widget _alerts(Map<String, dynamic> d) {
-    final alerts = ((d['alerts'] as List?) ?? const []).cast<dynamic>();
+    final alerts = rowList(d['alerts']);
     if (alerts.isEmpty) return const SizedBox.shrink();
     return Column(children: [
       for (final a in alerts)
@@ -142,7 +143,7 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
             border: Border.all(color: AppColors.warning),
             borderRadius: BorderRadius.circular(16),
           ),
-          child: Text('$a',
+          child: Text('${a['text'] ?? ''}',
               style: const TextStyle(
                   color: AppColors.warning, fontWeight: FontWeight.bold)),
         ),
@@ -173,8 +174,7 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
   List<Widget> _manager(Map<String, dynamic> d) {
     final f = _m(d, 'flour');
     final g = _m(d, 'diesel');
-    final series = ((d['series_7_days'] as List?) ?? const [])
-        .cast<Map<String, dynamic>>();
+    final series = rowList(d['series_7_days']);
     final maxFlour = series.fold<double>(
         0, (m, r) => (r['flour_bags'] as num? ?? 0) > m ? (r['flour_bags'] as num).toDouble() : m);
     final maxDiesel = series.fold<double>(
@@ -259,11 +259,11 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
 
   List<Widget> _flour(Map<String, dynamic> d) {
     final f = _m(d, 'flour');
-    final last = f['last_in'] as Map<String, dynamic>?;
+    final last = f['last_in'] is Map ? keyedGroup(f['last_in']) : null;
     final morning = _m(f, 'shift_morning');
     final evening = _m(f, 'shift_evening');
     String shiftLabel(String name, Map<String, dynamic> s) {
-      final workers = ((s['workers'] as List?) ?? const []).join('، ');
+      final workers = rowList(s['workers']).map((w) => '${w['name'] ?? ''}').join('، ');
       return workers.isEmpty ? name : '$name • $workers';
     }
 
@@ -320,7 +320,7 @@ class _FlourDieselReportScreenState extends State<FlourDieselReportScreen> {
 
   List<Widget> _diesel(Map<String, dynamic> d) {
     final g = _m(d, 'diesel');
-    final last = g['last_in'] as Map<String, dynamic>?;
+    final last = g['last_in'] is Map ? keyedGroup(g['last_in']) : null;
     final vs = g['month_vs_prev_percent'];
     return [
       Card(

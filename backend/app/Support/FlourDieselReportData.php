@@ -124,7 +124,7 @@ class FlourDieselReportData
                 'bags' => $bags,
                 'bread' => $breadBetween($from, $to),
                 'diesel_litres' => round($bags * $rate, 2),
-                'workers' => $names,
+                'workers' => collect($names)->map(fn ($n) => ['name' => $n])->all(),
             ];
         };
 
@@ -201,7 +201,7 @@ class FlourDieselReportData
             'cost_per_bread' => $costPerBread,
             'profit_per_bag' => $profitPerBag,
             'series_7_days' => $series,
-            'alerts' => $alerts,
+            'alerts' => collect($alerts)->map(fn ($a) => ['text' => $a])->all(),
             'note' => 'مصرف آرد از خمیر ثبت‌شده و مصرف گازوئیل برآورد کیسه × نرخ سهمیه است؛ عددی که منبعش ثبت نشده خالی می‌ماند.',
         ];
     }
