@@ -55,8 +55,8 @@ class DieselTankController extends Controller
         $last = DieselLedger::lastReading(now()->addSecond());
 
         return [
-            'estimate_litres' => $litres,
-            'estimate_display' => ($litres < 0 ? '−' : '').Fa::number(abs($litres), 1).' لیتر',
+            'estimate_litres' => max(0.0, $litres),
+            'estimate_display' => $litres < 0 ? 'نامشخص — سطح واقعی ثبت شود' : Fa::number($litres, 1).' لیتر',
             'is_negative' => $litres < 0,
             'negative_since' => $neg['since'] ? (string) Jalali::format($neg['since'], 'F') : null,
             'last_reading' => $last ? [

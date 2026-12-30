@@ -98,8 +98,8 @@ Map<String, dynamic> _home({bool settlement = true}) => {
     };
 
 Map<String, dynamic> _tank() => {
-      'estimate_litres': -454.5,
-      'estimate_display': '−۴۵۴٫۵ لیتر',
+      'estimate_litres': 0,
+      'estimate_display': 'نامشخص — سطح واقعی ثبت شود',
       'is_negative': true,
       'negative_since': 'مهر',
       'last_reading': null,
@@ -479,7 +479,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('برآورد فعلی سیستم'), findsOneWidget);
-      expect(find.text('−۴۵۴٫۵ لیتر'), findsOneWidget);
+      expect(find.text('نامشخص — سطح واقعی ثبت شود'), findsOneWidget);
       expect(find.text('مهر'), findsOneWidget);
       await _snap(tester, 'diesel-tank-app');
 

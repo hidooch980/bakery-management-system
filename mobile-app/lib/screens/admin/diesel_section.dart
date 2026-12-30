@@ -4,11 +4,12 @@ import '../../models/quota_and_advance.dart';
 import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
 import '../../theme/app_theme.dart';
+import '../../models/delivery.dart' show faNumber;
+import '../../utils/formatters.dart';
 import '../../widgets/common.dart';
 import 'admin_home_screen.dart';
 import 'diesel_ledger_screen.dart';
 import 'diesel_tank_screen.dart';
-import 'monthly_quota_button.dart';
 
 typedef _DieselData = ({DieselQuota? quota, List<DieselDelivery> deliveries});
 
@@ -146,10 +147,9 @@ class _DieselSectionState extends State<DieselSection> {
               ),
               const AdminRow(
                 label: 'تعریف سهمیه',
-                value: 'ماه و تعداد کیسه را از دکمه زیر ثبت کنید',
+                value: 'سهمیه گازوئیل از سهمیه آرد ماه ساخته می‌شود',
               ),
               _ledgerButton(),
-              MonthlyQuotaButton(api: widget.api, onSaved: _reload),
               if (deliveries.isNotEmpty) ...[
                 const Divider(height: 24),
                 for (final delivery in deliveries.take(6))
@@ -174,7 +174,7 @@ class _DieselSectionState extends State<DieselSection> {
           ),
           children: [
             _ledgerButton(),
-            MonthlyQuotaButton(api: widget.api, onSaved: _reload),
+            _subhead('سهمیه — قابل دریافت از انبار سوخت'),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
               child: _QuotaMeter(quota: quota),
@@ -198,6 +198,7 @@ class _DieselSectionState extends State<DieselSection> {
             if (quota.derivationLabel != null)
               AdminRow(label: 'محاسبه سهمیه', value: quota.derivationLabel!),
             const Divider(height: 20),
+            _subhead('باک — سوخت داخل نانوایی'),
             // What the depot will still issue and what is actually in the
             // tank are different questions, and only the second one stops
             // the oven — so it is labelled rather than left to be inferred.
@@ -207,14 +208,47 @@ class _DieselSectionState extends State<DieselSection> {
                   ' · ${_litres(quota.consumedLitres)} لیتر سوخته',
             ),
             if (quota.openingTankLitres != null)
-              AdminRow(label: 'مانده باک از ماه قبل (تخمینی)', value: '${_litres(quota.openingTankLitres!)} لیتر'),
+              AdminRow(
+                label: 'مانده باک از ماه قبل (تخمینی)',
+                value: quota.openingTankNeedsCalibration
+                    ? 'نامشخص'
+                    : '${_litres(quota.openingTankLitres!)} لیتر',
+              ),
             AdminRow(
               label: 'مانده باک (تخمینی)',
-              value: quota.isTankEmpty
-                  ? 'تمام شده'
-                  : '${_litres(quota.inTankLitres)} لیتر',
+              value: quota.tankNeedsCalibration
+                  ? 'نامشخص — سطح واقعی ثبت شود'
+                  : quota.isTankEmpty
+                      ? 'تمام شده'
+                      : '${_litres(quota.inTankLitres)} لیتر',
             ),
-            if (quota.isTankEmpty)
+            if (!quota.tankNeedsCalibration && quota.tankDaysLeft != null)
+              AdminRow(
+                label: 'تحویل بعدی',
+                value: quota.tankDaysLeft == 0
+                    ? 'همین حالا هماهنگ شود'
+                    : 'حدود ${faNumber(quota.tankDaysLeft!.toDouble(), decimals: 0)} روز دیگر'
+                        '${quota.nextDeliveryLabel == null ? '' : ' (${persianDigits(quota.nextDeliveryLabel!)})'}',
+              ),
+            if (quota.realLitresPerBag != null)
+              AdminRow(
+                label: 'مصرف واقعی هر کیسه (از سطح باک)',
+                value: '${faNumber(quota.realLitresPerBag!, decimals: 2)} لیتر'
+                    '${quota.litresPerBag == null ? '' : ' • نرخ سهمیه ${faNumber(quota.litresPerBag!, decimals: 1)} لیتر'}',
+              ),
+            if (quota.tankNeedsCalibration)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+                child: Text(
+                  'ماندهٔ باک با ثبت‌ها نمی‌خواند؛ سطح واقعی باک را ثبت کنید '
+                  'تا مبنا درست شود. سهمیهٔ قابل دریافت جداگانه در کارت بالا است.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.moneyOut,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              )
+            else if (quota.isTankEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
                 child: Text(
@@ -260,12 +294,20 @@ class _DieselSectionState extends State<DieselSection> {
             ),
             if (deliveries.isNotEmpty) ...[
               const Divider(height: 24),
+              _subhead('تاریخچه تحویل این ماه'),
+              if (quota.deliveryMonthLitres != null)
+                AdminRow(
+                  label: 'جمع تحویل ماه',
+                  value: '${_litres(quota.deliveryMonthLitres!)} لیتر'
+                      '${quota.deliveryMonthCount == null ? '' : ' • ${faNumber(quota.deliveryMonthCount!.toDouble(), decimals: 0)} تحویل'}'
+                      '${quota.deliveryMonthAvgPrice == null ? '' : ' • میانگین هر لیتر ${faNumber(quota.deliveryMonthAvgPrice!)}'}',
+                ),
               for (final delivery in deliveries.take(6))
                 AdminRow(
-                  label: '${delivery.receivedOnLabel}'
-                      '${delivery.docketNumber == null ? '' : ' · ${delivery.docketNumber}'}',
+                  label: persianDigits('${delivery.receivedOnLabel}'
+                      '${delivery.docketNumber == null ? '' : ' · ${delivery.docketNumber}'}'),
                   value: '${_litres(delivery.litres)} لیتر'
-                      ' · ${delivery.amountFormatted}',
+                      ' · ${persianDigits(delivery.amountFormatted)}',
                 ),
             ],
           ],
@@ -276,8 +318,19 @@ class _DieselSectionState extends State<DieselSection> {
 
   /// Whole litres where the figure is whole — the depot issues them that
   /// way, so a trailing ".0" is noise.
-  static String _litres(double value) =>
-      value == value.roundToDouble() ? '${value.round()}' : '$value';
+  static String _litres(double value) {
+    final safe = value < 0 ? 0.0 : value;
+    return safe == safe.roundToDouble()
+        ? faNumber(safe, decimals: 0)
+        : faNumber(safe, decimals: 1);
+  }
+
+  Widget _subhead(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
+        child: Text(text,
+            style: const TextStyle(
+                fontWeight: FontWeight.bold, color: AppColors.signal)),
+      );
 }
 
 class _QuotaMeter extends StatelessWidget {
@@ -323,7 +376,7 @@ class _QuotaMeter extends StatelessWidget {
         Text(
           quota.isOverdrawn
               ? 'سهمیه این ماه تمام شده'
-              : '${quota.usedPercent.round()}٪ مصرف شده',
+              : '${faNumber(quota.usedPercent.roundToDouble(), decimals: 0)}٪ مصرف شده',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: wordsColour,
                 fontWeight: FontWeight.w700,

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../services/api_client.dart';
 import '../../services/bakery_api.dart';
+import '../../models/delivery.dart' show faNumber;
+import '../../utils/formatters.dart';
 import '../../utils/json.dart';
 import 'admin_home_screen.dart';
 
@@ -29,7 +31,14 @@ class _DieselLedgerScreenState extends State<DieselLedgerScreen> {
   String litres(dynamic value) {
     final number = value is num ? value : num.tryParse('$value');
     if (number == null) return 'نامشخص';
-    return '${number.toStringAsFixed(number % 1 == 0 ? 0 : 2)} لیتر';
+    return '${faNumber(number.toDouble(), decimals: number % 1 == 0 ? 0 : 2)} لیتر';
+  }
+
+  /// ماندهٔ باک هرگز منفی نیست؛ برآورد منفی یعنی سطح واقعی ثبت نشده.
+  String tankLitres(dynamic value) {
+    final number = value is num ? value : num.tryParse('$value');
+    if (number == null || number < 0) return 'نامشخص — سطح واقعی ثبت شود';
+    return litres(number);
   }
 
   @override
@@ -60,7 +69,7 @@ class _DieselLedgerScreenState extends State<DieselLedgerScreen> {
                   Expanded(child: Text('${data['month_label']}', textAlign: TextAlign.center)),
                   IconButton(tooltip: 'ماه بعد', onPressed: data['next_month'] == null ? null : () => _load(data['next_month'] as String), icon: const Icon(Icons.chevron_left)),
                 ]),
-                Text('${data['from_label']} تا ${data['to_label']}'),
+                Text(persianDigits('${data['from_label']} تا ${data['to_label']}')),
                 AdminSection(title: 'سهمیهٔ قابل دریافت', icon: Icons.local_gas_station_outlined, children: [
                   AdminRow(label: 'مانده از ماه قبل', value: litres(data['quota_opening_litres'])),
                   Text('${data['quota_opening_source']}'),
@@ -70,10 +79,10 @@ class _DieselLedgerScreenState extends State<DieselLedgerScreen> {
                 ]),
                 const SizedBox(height: 16),
                 AdminSection(title: 'گردش تخمینی باک', icon: Icons.water_drop_outlined, children: [
-                  AdminRow(label: 'مانده باک از قبل', value: litres(data['tank_opening_litres'])),
+                  AdminRow(label: 'مانده باک از قبل', value: tankLitres(data['tank_opening_litres'])),
                   AdminRow(label: 'ورودی این ماه', value: litres(data['delivered_litres'])),
                   AdminRow(label: 'مصرف تخمینی پخت', value: litres(data['consumed_litres'])),
-                  AdminRow(label: 'ماندهٔ تخمینی باک؛ انتقال به ماه بعد', value: litres(data['tank_closing_litres']), emphasise: true),
+                  AdminRow(label: 'ماندهٔ تخمینی باک؛ انتقال به ماه بعد', value: tankLitres(data['tank_closing_litres']), emphasise: true),
                 ]),
                 const SizedBox(height: 12),
                 Text('${data['note']}'),
@@ -85,8 +94,8 @@ class _DieselLedgerScreenState extends State<DieselLedgerScreen> {
                 for (final line in rowList(data['lines']))
                   ListTile(
                     leading: Icon(line['type'] == 'delivery' ? Icons.south_west : Icons.north_east),
-                    title: Text('${line['label']} #${line['id']} — ${litres(line['litres'])}'),
-                    subtitle: Text('${line['date_label']}\n${line['detail']}\n${line['user'] ?? ''}'),
+                    title: Text('${line['label']} — ${litres(line['litres'])}'),
+                    subtitle: Text(persianDigits('${line['date_label']}\n${line['detail']}\n${line['user'] ?? ''}')),
                   ),
                 if (data['lines_truncated'] == true) const Text('۲۰۰ ردیف آخر نمایش داده شده؛ جمع‌ها شامل تمام گردش ماه هستند.'),
               ]),

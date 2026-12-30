@@ -50,10 +50,10 @@ void main() {
     await tester.tap(find.text('گردش ماهانه و انتقال مانده'));
     await tester.pumpAndSettle();
     expect(find.text('آبان ۱۴۰۵'), findsOneWidget);
-    expect(find.text('600 لیتر'), findsOneWidget);
-    expect(find.text('900 لیتر'), findsOneWidget);
-    expect(find.text('650 لیتر'), findsOneWidget);
-    expect(find.text('700 لیتر'), findsOneWidget);
+    expect(find.text('۶۰۰ لیتر'), findsOneWidget);
+    expect(find.text('۹۰۰ لیتر'), findsOneWidget);
+    expect(find.text('۶۵۰ لیتر'), findsOneWidget);
+    expect(find.text('۷۰۰ لیتر'), findsOneWidget);
     expect(find.textContaining('حواله ۱۲۳'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

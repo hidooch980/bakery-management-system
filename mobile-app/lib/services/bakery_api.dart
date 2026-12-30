@@ -2220,8 +2220,9 @@ class BakeryApi {
 
   /// باک گازوئیل: برآورد فعلی، از کدام ماه منفی است و آخرین سطح واقعی.
   /// گزارش کامل آرد و گازوئیل مدیر.
-  Future<Map<String, dynamic>> flourDieselReport() async {
-    final body = await _client.getCached('/reports/flour-diesel');
+  Future<Map<String, dynamic>> flourDieselReport(
+      [Map<String, dynamic> query = const {'kind': 'month'}]) async {
+    final body = await _client.getCached('/reports/flour-diesel', query: query);
     return body['data'] as Map<String, dynamic>;
   }
 

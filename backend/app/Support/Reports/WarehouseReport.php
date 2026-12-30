@@ -159,12 +159,12 @@ class WarehouseReport extends Report
                 $line('ماندهٔ سهمیهٔ قابل دریافت', $d['quota_closing_litres']),
                 $line('مصرف برآوردی ('.Fa::number($d['bags_baked']).' کیسه × '.Fa::number($d['litres_per_bag'], 1).')', $d['consumed_litres']),
                 $line('مصرف گازوئیل به ازای هر کیسه آرد', $litresPerBag),
-                $line('باک اول ماه (برآورد)', $d['tank_opening_litres'], $d['tank_opening_litres'] < 0 ? Cell::NEG : null),
-                $line('باک آخر ماه (برآورد)', $d['tank_closing_litres'], $d['tank_closing_litres'] < 0 ? Cell::NEG : null),
+                $line('باک اول ماه (برآورد)', max(0, $d['tank_opening_litres']), $d['tank_opening_litres'] < 0 ? Cell::NEG : null),
+                $line('باک آخر ماه (برآورد)', max(0, $d['tank_closing_litres']), $d['tank_closing_litres'] < 0 ? Cell::NEG : null),
             ];
             $doc->section('گازوئیل — '.Fa::digits((string) $d['month_label']).' ('.Fa::digits($d['from_label']).' تا '.Fa::digits($d['to_label']).')', ['', 'لیتر'], $dieselRows, null, 'مصرف و باک برآورد از خمیرِ ثبت‌شده‌اند، نه اندازه‌گیری واقعی.');
             if ($d['tank_closing_litres'] < 0 || $d['tank_opening_litres'] < 0) {
-                $doc->note('باک گازوئیل در برآورد منفی شده که ممکن نیست: یا تحویلی ثبت نشده یا نرخ لیتر به ازای هر کیسه بیش از واقع است.', 'bad');
+                $doc->note('برآورد باک گازوئیل با ثبت‌ها نمی‌خواند و صفر نشان داده شده است: سطح واقعی باک ثبت شود تا مبنا درست شود.', 'bad');
             }
         }
 

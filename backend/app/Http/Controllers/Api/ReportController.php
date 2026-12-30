@@ -21,6 +21,7 @@ use App\Support\Jalali;
 use App\Support\Ledger;
 use App\Support\Money;
 use App\Support\PeriodBuckets;
+use App\Support\Reports\ReportPeriod;
 use App\Support\ReportSeries;
 use App\Support\ShopChecks;
 use App\Support\StaffYield;
@@ -225,9 +226,14 @@ class ReportController extends Controller
     }
 
     /** گزارش کامل آرد و گازوئیل: یک‌نگاه مدیر، آرد و گازوئیل با عدد واقعی. */
-    public function flourDiesel(): JsonResponse
+    public function flourDiesel(Request $request): JsonResponse
     {
-        return $this->success(FlourDieselReportData::build());
+        // گزارش‌گیری تاریخی، ماهانه و بازهٔ انتخابی برای آرد و گازوئیل.
+        $input = $request->only(['kind', 'anchor', 'from', 'to']);
+        $input['kind'] = $input['kind'] ?? ReportPeriod::MONTH;
+        $period = ReportPeriod::fromInput($input);
+
+        return $this->success(FlourDieselReportData::build(null, $period));
     }
 
     public function flourConsumption(Request $request): JsonResponse
