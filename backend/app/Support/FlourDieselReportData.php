@@ -1,0 +1,208 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\DieselAllocation;
+use App\Models\DieselDelivery;
+use App\Models\DoughEntry;
+use App\Models\FlourAllocation;
+use App\Models\InventoryItem;
+use App\Models\Purchase;
+use App\Models\Sale;
+use Illuminate\Support\Carbon;
+
+/**
+ * گزارش کامل آرد و گازوئیل: هر عدد از ثبت واقعی می‌آید و هرجا منبعی
+ * نیست null برمی‌گردد تا اپ صادقانه «ثبت نشده» نشان دهد، نه عدد ساخته.
+ *
+ * مصرف آرد = کیسه‌های خمیر ثبت‌شده؛ مصرف گازوئیل = همان کیسه‌ها × نرخ
+ * لیتر هر کیسهٔ سهمیه (برآورد، مثل بقیهٔ سیستم)؛ نان = فروش ثبت‌شده.
+ */
+class FlourDieselReportData
+{
+    public static function build(?Carbon $now = null): array
+    {
+        $now = ($now ?? now())->copy();
+        $today = $now->copy()->startOfDay();
+        $monthStart = FlourAllocation::monthStartFor($today);
+        $prevMonthStart = FlourAllocation::monthStartFor($monthStart->copy()->subDay());
+        // مقایسهٔ منصفانه: ماه قبل فقط تا همان روزِ ماه جاری.
+        $elapsedDays = $monthStart->diffInDays($today);
+        $prevSameEnd = $prevMonthStart->copy()->addDays($elapsedDays)->endOfDay();
+
+        $bagWeight = DoughFormula::fromBakery()->bagWeightKg;
+        $flour = InventoryItem::ofKey(InventoryItem::FLOUR);
+        $stockKg = round((float) $flour->balance, 2);
+        $stockBags = $bagWeight > 0 ? round($stockKg / $bagWeight, 2) : null;
+        $lowBags = 10.0;
+
+        $bagsBetween = fn (Carbon $from, Carbon $to) => round((float) DoughEntry::query()
+            ->whereBetween('created_at', [$from, $to])->sum('bag_count'), 2);
+        $breadBetween = fn (Carbon $from, Carbon $to) => (int) Sale::query()
+            ->whereBetween('created_at', [$from, $to])->sum('bread_count');
+
+        $bagsToday = $bagsBetween($today, $now);
+        $bagsMonth = $bagsBetween($monthStart, $now);
+        $bagsPrevSame = $bagsBetween($prevMonthStart, $prevSameEnd);
+        $breadToday = $breadBetween($today, $now);
+        $breadMonth = $breadBetween($monthStart, $now);
+        $breadPerBag = $bagsMonth > 0 && $breadMonth > 0
+            ? round($breadMonth / $bagsMonth, 1) : null;
+
+        $rate = (float) DieselAllocation::rateInForce();
+        $dieselToday = round($bagsToday * $rate, 2);
+        $dieselMonth = round($bagsMonth * $rate, 2);
+        $dieselPrevSame = round($bagsPrevSame * $rate, 2);
+        $tank = DieselLedger::tankAt($now);
+        $daysElapsed = $elapsedDays + 1;
+        $avgDailyDiesel = $dieselMonth > 0 ? $dieselMonth / $daysElapsed : null;
+        $tankDaysLeft = $avgDailyDiesel && $tank > 0
+            ? (int) floor($tank / $avgDailyDiesel) : null;
+
+        // آخرین ورود آرد: خرید ثبت‌شده با کارخانه و قیمت؛ نبودش یعنی ثبت نشده.
+        $lastPurchase = Purchase::query()
+            ->whereHas('items', fn ($q) => $q->where('inventory_item_id', $flour->id))
+            ->with(['items' => fn ($q) => $q->where('inventory_item_id', $flour->id)])
+            ->orderByDesc('purchased_on')->orderByDesc('id')->first();
+        $lastFlourIn = null;
+        $flourBagPrice = null;
+        if ($lastPurchase) {
+            $item = $lastPurchase->items->first();
+            $bags = (float) ($item?->bags ?? 0);
+            $kg = (float) ($item?->quantity_kg ?? 0);
+            if ($bags <= 0 && $kg > 0 && $bagWeight > 0) {
+                $bags = round($kg / $bagWeight, 2);
+            }
+            $amount = (float) ($item?->amount ?? 0);
+            $flourBagPrice = $bags > 0 && $amount > 0 ? round($amount / $bags) : null;
+            $lastFlourIn = [
+                'date_label' => AppCalendar::date($lastPurchase->purchased_on),
+                'bags' => $bags > 0 ? $bags : null,
+                'kg' => $kg > 0 ? round($kg, 2) : ($bags > 0 && $bagWeight > 0 ? round($bags * $bagWeight, 2) : null),
+                'factory' => $lastPurchase->factory_name ?: null,
+                'amount' => $amount > 0 ? round($amount) : null,
+            ];
+        }
+
+        $lastDelivery = DieselDelivery::query()
+            ->orderByDesc('received_on')->orderByDesc('id')->first();
+        $dieselLitrePrice = $lastDelivery && (float) $lastDelivery->litres > 0
+            && (float) ($lastDelivery->amount ?? 0) > 0
+            ? round((float) $lastDelivery->amount / (float) $lastDelivery->litres)
+            : null;
+        $lastDieselIn = $lastDelivery ? [
+            'date_label' => AppCalendar::date($lastDelivery->received_on),
+            'litres' => (float) $lastDelivery->litres,
+            'amount' => (float) ($lastDelivery->amount ?? 0) > 0 ? round((float) $lastDelivery->amount) : null,
+            'price_per_litre' => $dieselLitrePrice,
+        ] : null;
+
+        $bakery = CurrentBakery::get();
+        $breadPrice = $bakery && (float) ($bakery->bread_price ?? 0) > 0
+            ? (float) $bakery->bread_price : null;
+        $flourCostPerBread = $flourBagPrice && $breadPerBag
+            ? round($flourBagPrice / $breadPerBag) : null;
+        $dieselCostPerBread = $dieselLitrePrice && $breadPerBag
+            ? round($rate * $dieselLitrePrice / $breadPerBag) : null;
+        $costPerBread = $flourCostPerBread !== null && $dieselCostPerBread !== null
+            ? $flourCostPerBread + $dieselCostPerBread : null;
+        $profitPerBag = $breadPrice && $breadPerBag && $flourBagPrice
+            ? round($breadPerBag * $breadPrice - $flourBagPrice
+                - ($dieselLitrePrice ? $rate * $dieselLitrePrice : 0))
+            : null;
+
+        // شیفت امروز از ساعت ثبت خمیر: قبل از ۱۴ صبح، بعدش عصر.
+        $shift = function (bool $morning) use ($today, $now, $rate, $breadBetween) {
+            $from = $morning ? $today : $today->copy()->setTime(14, 0);
+            $to = $morning ? $today->copy()->setTime(13, 59, 59) : $now;
+            $rows = DoughEntry::query()->with('user:id,name')
+                ->whereBetween('created_at', [$from, $to])->get();
+            $bags = round((float) $rows->sum('bag_count'), 2);
+            $names = $rows->pluck('user.name')->filter()->unique()->values()->all();
+
+            return [
+                'bags' => $bags,
+                'bread' => $breadBetween($from, $to),
+                'diesel_litres' => round($bags * $rate, 2),
+                'workers' => $names,
+            ];
+        };
+
+        // نمودار ۷ روز اخیر.
+        $series = [];
+        for ($i = 6; $i >= 0; $i--) {
+            $day = $today->copy()->subDays($i);
+            $bags = $bagsBetween($day, $day->copy()->endOfDay());
+            $series[] = [
+                'date_label' => AppCalendar::date($day),
+                'weekday' => Jalali::format($day, 'l'),
+                'flour_bags' => $bags,
+                'diesel_litres' => round($bags * $rate, 2),
+            ];
+        }
+        $prevWeekAvg = collect(array_slice($series, 0, 6))->avg('diesel_litres');
+        $abnormal = $prevWeekAvg > 0 && $dieselToday > $prevWeekAvg * 1.5;
+
+        $alerts = [];
+        if ($stockBags !== null && $stockBags < $lowBags) {
+            $alerts[] = 'موجودی آرد زیر '.(int) $lowBags.' کیسه است؛ برای ورود بعدی اقدام شود.';
+        }
+        if ($tank < 0) {
+            $alerts[] = 'برآورد باک گازوئیل منفی است؛ سطح واقعی باک ثبت شود.';
+        } elseif ($tankDaysLeft !== null && $tankDaysLeft <= 7) {
+            $alerts[] = 'گازوئیل رو به اتمام است؛ حدود '.$tankDaysLeft.' روز دیگر تمام می‌شود.';
+        }
+        if ($abnormal) {
+            $alerts[] = 'مصرف گازوئیل امروز از میانگین روزهای قبل بالاتر است.';
+        }
+
+        $quotaRemainingKg = FlourQuota::remainingKg();
+
+        return [
+            'date_label' => AppCalendar::date($now),
+            'flour' => [
+                'stock_bags' => $stockBags,
+                'stock_kg' => $stockKg,
+                'bag_weight_kg' => $bagWeight,
+                'low_threshold_bags' => $lowBags,
+                'is_low' => $stockBags !== null && $stockBags < $lowBags,
+                'today_bags' => $bagsToday,
+                'today_kg' => round($bagsToday * $bagWeight, 2),
+                'month_bags' => $bagsMonth,
+                'month_kg' => round($bagsMonth * $bagWeight, 2),
+                'bread_per_bag' => $breadPerBag,
+                'bread_month' => $breadMonth,
+                'last_in' => $lastFlourIn,
+                'quota_remaining_kg' => round($quotaRemainingKg, 2),
+                'quota_remaining_bags' => $bagWeight > 0 ? round($quotaRemainingKg / $bagWeight, 2) : null,
+                'shift_morning' => $shift(true),
+                'shift_evening' => $shift(false),
+                'cost_per_bread' => $flourCostPerBread,
+                'profit_per_bag' => $profitPerBag,
+                'bag_price' => $flourBagPrice,
+            ],
+            'diesel' => [
+                'tank_litres' => $tank,
+                'tank_days_left' => $tankDaysLeft,
+                'today_litres' => $dieselToday,
+                'month_litres' => $dieselMonth,
+                'month_daily_avg' => $avgDailyDiesel ? round($avgDailyDiesel, 1) : null,
+                'litres_per_bag' => $rate,
+                'per_1000_bread' => $breadMonth > 0 && $dieselMonth > 0
+                    ? round($dieselMonth / $breadMonth * 1000, 1) : null,
+                'last_in' => $lastDieselIn,
+                'shift_morning_litres' => $shift(true)['diesel_litres'],
+                'shift_evening_litres' => $shift(false)['diesel_litres'],
+                'month_vs_prev_percent' => $dieselPrevSame > 0
+                    ? round(($dieselMonth - $dieselPrevSame) / $dieselPrevSame * 100, 1) : null,
+                'abnormal_today' => $abnormal,
+                'cost_per_bread' => $dieselCostPerBread,
+            ],
+            'cost_per_bread' => $costPerBread,
+            'profit_per_bag' => $profitPerBag,
+            'series_7_days' => $series,
+            'alerts' => $alerts,
+            'note' => 'مصرف آرد از خمیر ثبت‌شده و مصرف گازوئیل برآورد کیسه × نرخ سهمیه است؛ عددی که منبعش ثبت نشده خالی می‌ماند.',
+        ];
+    }
+}

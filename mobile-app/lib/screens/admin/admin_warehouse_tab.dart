@@ -15,6 +15,7 @@ import '../shared/deliveries_screen.dart';
 import '../shared/purchase_sheet.dart';
 import 'admin_home_screen.dart';
 import 'diesel_section.dart';
+import 'flour_diesel_report_screen.dart';
 import 'materials_screen.dart';
 import 'reports/report_links.dart';
 import 'monthly_quota_button.dart';
@@ -167,6 +168,22 @@ class _AdminWarehouseTabState extends State<AdminWarehouseTab> {
                   icon: Icons.local_shipping_outlined,
                   builder: (_) => DeliveriesHistoryView(
                       api: widget.api, canComplete: true)),
+              Card(
+                margin: const EdgeInsets.only(top: 10),
+                child: ListTile(
+                  key: const ValueKey('flour-diesel-report-entry'),
+                  leading: const Icon(Icons.assessment_outlined),
+                  title: const Text('گزارش کامل آرد و گازوئیل'),
+                  subtitle: const Text('موجودی، مصرف، شیفت، هزینه هر نان و هشدارها'),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: () => Navigator.of(context)
+                      .push(MaterialPageRoute(
+                        builder: (_) =>
+                            FlourDieselReportScreen(api: widget.api),
+                      ))
+                      .then((_) => _reload()),
+                ),
+              ),
               AdminDetailGroup(
                   title: 'سوخت و گازوئیل',
                   subtitle: 'سهمیه، باک و گردش ماهانهٔ سوخت',
