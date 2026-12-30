@@ -16,6 +16,7 @@ use App\Models\Sale;
 use App\Models\User;
 use App\Support\AppCalendar;
 use App\Support\DoughFormula;
+use App\Support\FlourDieselReportData;
 use App\Support\Jalali;
 use App\Support\Ledger;
 use App\Support\Money;
@@ -221,6 +222,12 @@ class ReportController extends Controller
             'amount' => round((float) $group->sum('amount'), 2),
             'amount_formatted' => Money::format($group->sum('amount')),
         ])->values()->all();
+    }
+
+    /** گزارش کامل آرد و گازوئیل: یک‌نگاه مدیر، آرد و گازوئیل با عدد واقعی. */
+    public function flourDiesel(): JsonResponse
+    {
+        return $this->success(FlourDieselReportData::build());
     }
 
     public function flourConsumption(Request $request): JsonResponse

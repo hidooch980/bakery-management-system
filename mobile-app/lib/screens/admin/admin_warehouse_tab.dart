@@ -15,6 +15,7 @@ import '../shared/deliveries_screen.dart';
 import '../shared/purchase_sheet.dart';
 import 'admin_home_screen.dart';
 import 'diesel_section.dart';
+import 'flour_diesel_report_screen.dart';
 import 'materials_screen.dart';
 import 'reports/report_links.dart';
 import 'monthly_quota_button.dart';
@@ -283,24 +284,32 @@ class _AdminWarehouseTabState extends State<AdminWarehouseTab> {
               ReportLinksSection(
                 api: widget.api,
                 title: 'گزارش‌های انبار و تولید',
-                items: const [
-                  ReportLinkItem(
+                items: [
+                  const ReportLinkItem(
                     reportKey: 'warehouse',
                     title: 'گزارش انبار',
                     subtitle: 'آرد، نمک، خمیرمایه و گازوئیل: اول دوره، ورود، خروج، آخر دوره',
                     icon: Icons.warehouse_rounded,
                   ),
-                  ReportLinkItem(
+                  const ReportLinkItem(
                     reportKey: 'yield',
                     title: 'بازده و ضایعات',
                     subtitle: 'چانه در هر کیسه در برابر فرمول، کسری، منزل، خیرات و ضایعات',
                     icon: Icons.bakery_dining_rounded,
                   ),
-                  ReportLinkItem(
+                  const ReportLinkItem(
                     reportKey: 'partners',
                     title: 'همکاران',
                     subtitle: 'آرد امانی هر همکار در بازه و صورت‌حساب با ماندهٔ در جریان',
                     icon: Icons.handshake_rounded,
+                  ),
+                  ReportLinkItem(
+                    tileKey: const ValueKey('flour-diesel-report-entry'),
+                    title: 'گزارش کامل آرد و گازوئیل',
+                    subtitle: 'موجودی، مصرف، شیفت، هزینه هر نان و هشدارها',
+                    icon: Icons.assessment_outlined,
+                    pageBuilder: (_) =>
+                        FlourDieselReportScreen(api: widget.api),
                   ),
                 ],
               ),

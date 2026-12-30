@@ -16,6 +16,7 @@ final class ReportCatalog
         'card-system' => CardSystemReport::class,
         'staff' => StaffReport::class,
         'warehouse' => WarehouseReport::class,
+        'flour-diesel' => FlourDieselReport::class,
         'sellers' => SellerReport::class,
         'partners' => PartnerReport::class,
         'cashflow' => CashFlowReport::class,

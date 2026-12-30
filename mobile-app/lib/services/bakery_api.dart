@@ -2219,6 +2219,12 @@ class BakeryApi {
       _client.delete('/diesel/deliveries/$id');
 
   /// باک گازوئیل: برآورد فعلی، از کدام ماه منفی است و آخرین سطح واقعی.
+  /// گزارش کامل آرد و گازوئیل مدیر.
+  Future<Map<String, dynamic>> flourDieselReport() async {
+    final body = await _client.getCached('/reports/flour-diesel');
+    return body['data'] as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> dieselTank() async {
     final body = await _client.getCached('/diesel/tank');
 
