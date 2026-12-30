@@ -45,7 +45,7 @@ class FlourDieselReport extends Report
         foreach ($d['alerts'] as $alert) {
             $doc->note($alert, 'warn');
         }
-        $row = fn (string $label, ?string $value) => [Cell::text($label), Cell::text($value ?? 'ثبت نشده')];
+        $row = fn (string $label, ?string $value) => [Cell::text($label), Cell::text(Fa::digits($value ?? 'ثبت نشده'))];
         $money = fn ($v) => $v === null ? null : Fa::money($v);
         $doc->section('آرد', ['مورد', 'مقدار'], [
             $row('موجودی انبار', Fa::bags($f['stock_bags']).' ('.Fa::number($f['stock_kg']).' کیلوگرم)'),
@@ -67,7 +67,7 @@ class FlourDieselReport extends Report
         ]);
         $doc->section('مصرف ۷ روز اخیر', ['روز', 'آرد (کیسه)', 'گازوئیل (لیتر)'],
             collect($d['series_7_days'])->map(fn ($r) => [
-                Cell::text($r['date_label']), Cell::number($r['flour_bags'], 2), Cell::number($r['diesel_litres'], 1),
+                Cell::text(Fa::digits($r['date_label'])), Cell::number($r['flour_bags'], 2), Cell::number($r['diesel_litres'], 1),
             ])->all(), null, $d['note']);
 
         return $doc->toArray();

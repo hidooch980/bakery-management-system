@@ -3,11 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\Bakery;
+use App\Models\ChaneEntry;
 use App\Models\DieselDelivery;
 use App\Models\DoughEntry;
 use App\Models\InventoryItem;
 use App\Models\Purchase;
 use App\Models\Sale;
+use App\Models\Supplier;
 use App\Models\User;
 use App\Support\Money;
 use Database\Seeders\BakerySeeder;
@@ -59,6 +61,7 @@ class FlourDieselReportTest extends TestCase
     {
         $flour = InventoryItem::ofKey(InventoryItem::FLOUR);
         $purchase = Purchase::create([
+            'supplier_id' => Supplier::create(['name' => 'کارخانه آرد والس وحدت'])->id,
             'user_id' => $this->admin->id,
             'purchased_on' => today(),
             'factory_name' => 'کارخانه آرد والس وحدت',
@@ -76,8 +79,17 @@ class FlourDieselReportTest extends TestCase
             'litres' => 500,
             'amount' => 1500000,
         ]);
-        DoughEntry::create(['user_id' => $this->admin->id, 'bag_count' => 8]);
+        $dough = DoughEntry::create(['user_id' => $this->admin->id, 'bag_count' => 8]);
+        $chane = ChaneEntry::create([
+            'dough_entry_id' => $dough->id,
+            'user_id' => $this->admin->id,
+            'chane_count' => 6800,
+            'normal_weight_kg' => 0.1,
+            'nanino_weight_kg' => 0.1,
+            'spray_flour_kg' => 0,
+        ]);
         Sale::create([
+            'chane_entry_id' => $chane->id,
             'user_id' => $this->admin->id,
             'payment_type' => 'cash',
             'bread_count' => 6800,
@@ -88,7 +100,7 @@ class FlourDieselReportTest extends TestCase
             ->getJson('/api/v1/reports/flour-diesel')->assertOk()
             ->json('data');
 
-        $this->assertSame(42.0, (float) $data['flour']['stock_bags']);
+        $this->assertSame(50.0, (float) $data['flour']['stock_bags']);
         $this->assertSame(8.0, (float) $data['flour']['today_bags']);
         $this->assertSame(850.0, (float) $data['flour']['bread_per_bag']);
         $this->assertSame('کارخانه آرد والس وحدت', $data['flour']['last_in']['factory']);
