@@ -43,7 +43,7 @@ class FlourDieselReport extends Report
             ->kpi('مصرف امروز آرد', Fa::bags($f['today_bags']))
             ->kpi('مصرف امروز گازوئیل', Fa::number($g['today_litres'], 1).' لیتر');
         foreach ($d['alerts'] as $alert) {
-            $doc->note($alert, 'warn');
+            $doc->note($alert['text'], 'warn');
         }
         $row = fn (string $label, ?string $value) => [Cell::text($label), Cell::text(Fa::digits($value ?? 'ثبت نشده'))];
         $money = fn ($v) => $v === null ? null : Fa::money($v);
